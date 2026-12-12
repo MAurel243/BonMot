@@ -34,11 +34,12 @@
   const defaults = () => ({
     settings: {
       dir: "de-fr", mode: "cards", showGender: true, newPerDay: 20, learnedStreak: 3,
-      dailyGoal: 30, typing: false, autoSpeak: false, speechRate: 0.9,
+      dailyGoal: 30, method: "card", autoSpeak: false, speechRate: 0.9, trainType: "forms",
     },
     cards: { "de-fr": {}, "fr-de": {} }, // id -> Kartenzustand
     daily: { "de-fr": {}, "fr-de": {} }, // "YYYY-MM-DD" -> Anzahl neu eingeführter Karten
     mixed: { right: 0, almost: 0, wrong: 0, last: null }, // Formen-Training, unabhängig von den Karten
+    train: { conj: { right: 0, almost: 0, wrong: 0, last: null }, cloze: { right: 0, almost: 0, wrong: 0, last: null } },
     history: {}, // "YYYY-MM-DD" -> Anzahl bewerteter Karten/Aufgaben (für Serie, Tagesziel, Kalender)
     custom: [], // eigene Wörter
     lastBackup: null,
@@ -58,6 +59,7 @@
       cards: { ...d.cards, ...raw.cards },
       daily: { ...d.daily, ...raw.daily },
       mixed: { ...d.mixed, ...raw.mixed },
+      train: { conj: { ...d.train.conj, ...(raw.train || {}).conj }, cloze: { ...d.train.cloze, ...(raw.train || {}).cloze } },
       history: { ...(raw.history || {}) },
       custom: Array.isArray(raw.custom) ? raw.custom : [],
       lastBackup: raw.lastBackup || null,
@@ -96,6 +98,19 @@
           changed = true;
         }
       }
+    }
+    // Tipp-Schalter -> Lernmethode; Mixed ist kein eigener Modus mehr
+    if ("typing" in state.settings) {
+      delete state.settings.typing;
+      changed = true;
+    }
+    if (state.settings.mode === "mixed") {
+      state.settings.mode = "cards";
+      changed = true;
+    }
+    if (state.settings.method === "type") {
+      state.settings.method = "card";
+      changed = true;
     }
     for (const k of ["order", "lesson", "mixedFilter"]) {
       if (k in state.settings) {
@@ -170,6 +185,7 @@
       c.reps += 1;
       c.streak += 1;
     } else if (rating === "hard") {
+      c.hards = (c.hards || 0) + 1;
       if (inReview) {
         c.interval = Math.max(1, Math.round(c.interval * HARD_FACTOR));
         c.ease = Math.max(MIN_EASE, c.ease - 0.15);
@@ -179,6 +195,7 @@
       }
       c.streak = 0;
     } else {
+      c.fails = (c.fails || 0) + 1;
       if (inReview) {
         c.lapses += 1;
         c.ease = Math.max(MIN_EASE, c.ease - 0.2);
@@ -262,10 +279,41 @@
     return queue;
   }
 
+  // Problemwörter: oft „Gar nicht“ (zählt voll) oder „Nicht ganz“ (zählt halb)
+  const problemScore = (c) => (c ? (c.fails || 0) + 0.5 * (c.hards || 0) + (c.fails ? 0 : c.lapses || 0) : 0);
+  function problemWords(dir = state.settings.dir) {
+    const cards = state.cards[dir];
+    return WORDS.filter((w) => problemScore(cards[w.id]) >= 2)
+      .sort((a, b) => problemScore(cards[b.id]) - problemScore(cards[a.id]));
+  }
+  function startPractice() {
+    const ids = problemWords().slice(0, 30).map((w) => w.id);
+    if (!ids.length) return;
+    session = { queue: shuffle(ids), current: null, revealed: false, reviewed: 0, practice: true };
+    showView("learn", true);
+    nextCard();
+  }
+
   function startSession(extraNew = 0) {
     session = { queue: buildQueue(extraNew), current: null, revealed: false, reviewed: 0 };
     showView("learn", true);
     nextCard();
+  }
+
+  // Lernmethode für eine Karte: neue Wörter immer als Karteikarte, FR→DE nur Karteikarte
+  const METHOD_DESC = {
+    card: "Aufdecken und selbst bewerten.",
+    cloze: "Das Wort im Beispielsatz ergänzen, die App prüft und schlägt die Bewertung vor.",
+    mix: "Bei jeder Karte zufällig Karteikarte oder Lückentext.",
+  };
+  function methodFor(w) {
+    const dir = state.settings.dir;
+    if (dir !== "de-fr" || !state.cards[dir][w.id]) return "card";
+    let m = state.settings.method || "card";
+    if (m === "type") m = "card"; // Tippen gibt es nicht mehr
+    if (m === "mix") m = Math.random() < 0.5 ? "card" : "cloze";
+    if (m === "cloze" && !clozeMatch(w)) m = "card";
+    return m;
   }
 
   function nextCard() {
@@ -273,6 +321,7 @@
     session.current = session.queue.shift() ?? null;
     session.revealed = false;
     session.typed = null;
+    session.cm = session.current == null ? "card" : methodFor(byId.get(session.current));
     renderCard();
   }
 
@@ -285,6 +334,15 @@
     if (!session || !session.revealed || session.current == null) return;
     const dir = state.settings.dir;
     const id = session.current;
+    if (session.practice) {
+      // Extra-Runde: ändert keine Intervalle
+      countActivity();
+      save();
+      session.reviewed++;
+      if (rating === "again" || rating === "hard") session.queue.splice(Math.min(AGAIN_GAP, session.queue.length), 0, id);
+      nextCard();
+      return;
+    }
     const prev = state.cards[dir][id];
     if (!prev) {
       const k = todayKey();
@@ -454,23 +512,34 @@
     $("#formsBox").classList.add("hidden");
     if (!has) {
       $("#sessionInfo").textContent = session && session.reviewed ? `${session.reviewed} Karten wiederholt` : "";
-      $("#moreNewBtn").classList.toggle("hidden", newPool(state.settings.dir).length === 0);
+      $("#doneBox h2").textContent = session && session.practice ? "Extra-Runde geschafft!" : "Für heute geschafft!";
+      $("#doneBox p").textContent = session && session.practice ? "Die Wiederholungs-Intervalle bleiben unverändert." : "Alle fälligen Karten sind wiederholt.";
+      $("#moreNewBtn").classList.toggle("hidden", newPool(state.settings.dir).length === 0 || !!(session && session.practice));
       return;
     }
     const w = byId.get(session.current);
     const dir = state.settings.dir;
     const card = state.cards[dir][w.id];
-    $("#sessionInfo").textContent = `${session.queue.length + 1} übrig · ${card ? "Wiederholung" : "neu"} · ${themeOf(w)}`;
-    $("#cardType").textContent = TYPE_LABEL[w.type] || "";
+    $("#sessionInfo").textContent = session.practice
+      ? `Extra-Runde Problemwörter · ${session.queue.length + 1} übrig · ändert keine Intervalle`
+      : `${session.queue.length + 1} übrig · ${card ? "Wiederholung" : "neu"} · ${themeOf(w)}`;
+    $("#cardType").textContent = (TYPE_LABEL[w.type] || "") + (session.cm === "cloze" ? " · Lückentext" : session.cm === "type" ? " · Tippen" : "");
     const [fromLang, toLang] = dir === "de-fr" ? ["de", "fr"] : ["fr", "de"];
     $("#cardFlag").innerHTML = FLAG[fromLang];
     const say = speakBtn(sayText(w));
-    $("#cardFront").innerHTML = dir === "de-fr" ? germanHTML(w) : `${frenchHTML(w)} ${say}`;
+    $("#cardFront").innerHTML = session.cm === "cloze"
+      ? (() => {
+        const t = (session.clozeTask = session.clozeTask && session.clozeTask.w === w ? session.clozeTask : makeClozeTask(w));
+        return `<span class="cloze">${esc(t.before)}<span class="gap">______</span>${esc(t.after)}</span><div class="cloze-hint muted">${FLAG.de} ${esc(w.ex[1])}</div><div class="cloze-word muted small">${esc(w.de)}</div>`;
+      })()
+      : dir === "de-fr" ? germanHTML(w) : `${frenchHTML(w)} ${say}`;
+    $("#flashcard").classList.toggle("is-cloze", session.cm === "cloze");
     $("#cardBack").innerHTML = `${FLAG[toLang]} ${dir === "de-fr" ? `${frenchHTML(w)} ${say}` : germanHTML(w)}`;
     const typing = typingActive();
     $("#typeForm").classList.toggle("hidden", !typing || session.revealed);
     $("#typeFeedback").classList.toggle("hidden", !session.typed);
     if (typing && !session.revealed) {
+      $("#typeInput").placeholder = session.cm === "cloze" ? "Fehlendes Wort eintippen …" : "Auf Französisch eintippen …";
       $("#typeInput").value = "";
       $("#typeInput").className = "answer";
       $("#typeInput").disabled = false;
@@ -487,6 +556,12 @@
       $("#ivHard").textContent = fmtInterval(card, "hard");
       $("#ivGood").textContent = fmtInterval(card, "good");
       $("#ivEasy").textContent = fmtInterval(card, "easy");
+      if (session.practice) {
+        $("#ivAgain").textContent = "nochmal";
+        $("#ivHard").textContent = "nochmal";
+        $("#ivGood").textContent = "fertig";
+        $("#ivEasy").textContent = "fertig";
+      }
       $("#rateBar").classList.remove("hidden");
       if (w.type === "verb" && w.conj) {
         $("#conjContent").innerHTML = conjHTML(w);
@@ -508,7 +583,7 @@
   }
 
   // ------------------------------------------------------------ Tippmodus (Deutsch -> Französisch)
-  const typingActive = () => state.settings.typing && state.settings.dir === "de-fr" && state.settings.mode !== "mixed";
+  const typingActive = () => !!session && (session.cm === "type" || session.cm === "cloze");
   const looseNorm = (s) => normalize(s.replace(/[.!?¿¡…,;:«»"]/g, " "));
   // akzeptierte Antworten für ein Wort; die erste wird als Lösung angezeigt
   function typedAccept(w) {
@@ -562,7 +637,11 @@
       return;
     }
     const w = byId.get(session.current);
-    const g = gradeTyped(w, raw);
+    let g;
+    if (session.cm === "cloze") {
+      const r = gradeAnswer(session.clozeTask || makeClozeTask(w), raw);
+      g = { ...r, suggest: r.result === "right" ? "good" : r.result === "almost" ? "hard" : "again" };
+    } else g = gradeTyped(w, raw);
     session.typed = g;
     const fb = $("#typeFeedback");
     fb.className = `feedback ${g.result === "right" ? "ok" : g.result === "almost" ? "almost" : "bad"}`;
@@ -582,10 +661,6 @@
 
   // ------------------------------------------------------------ Übersicht
   function renderOverview() {
-    const mixed = state.settings.mode === "mixed";
-    $("#ovCards").classList.toggle("hidden", mixed);
-    $("#ovMixed").classList.toggle("hidden", !mixed);
-    if (mixed) return renderMixedOverview();
     const dir = state.settings.dir;
     const other = dir === "de-fr" ? "fr-de" : "de-fr";
     const s = stats(dir);
@@ -605,6 +680,12 @@
     const next = newPool(dir)[0];
     $("#newSource").textContent = next ? `Neue Wörter nach Themen · aktuell: ${themeOf(next)}` : "Alle Wörter sind eingeführt";
     renderStreak();
+    renderProblems();
+    renderExtraPanel();
+    const m = state.settings.method || "card";
+    $("#methodBox").classList.toggle("hidden", dir !== "de-fr");
+    document.querySelectorAll("#methodSel button").forEach((b) => b.classList.toggle("active", b.dataset.m === m));
+    $("#methodDesc").textContent = METHOD_DESC[m] + (m === "card" ? "" : " Neue Wörter kommen zuerst als Karteikarte.");
     const nothing = s.due + nNew === 0;
     $("#startBtn").textContent = nothing ? "Nichts fällig – trotzdem neue Karten lernen" : `Lernen starten (${s.due + nNew})`;
   }
@@ -640,7 +721,7 @@
     $("#goalTarget").textContent = goal;
     $("#goalBar").style.width = Math.min(100, (done / goal) * 100) + "%";
     const days = Object.values(state.history).filter((v) => v > 0).length;
-    $("#goalNote").textContent = done >= goal ? "Tagesziel erreicht 🎉" : `Noch ${goal - done} bis zum Tagesziel · ${days} Lerntage insgesamt`;
+    $("#goalNote").textContent = done >= goal ? "Tagesziel erreicht 🎉" : `Noch ${goal - done} bis zum Tagesziel · ${days} ${days === 1 ? "Lerntag" : "Lerntage"} insgesamt`;
     // Kalender: letzte 18 Wochen, Spalten = Wochen (Mo–So)
     const WEEKS = 18;
     const end = new Date();
@@ -666,6 +747,21 @@
     const mrow = months.filter((m, i, a) => !i || m.col - a[i - 1].col >= 3)
       .map((m) => `<span style="grid-column:${m.col + 1}">${esc(m.name)}</span>`).join("");
     $("#heatmap").innerHTML = `<div class="hm-months" style="--weeks:${WEEKS}">${mrow}</div><div class="hm-grid" style="--weeks:${WEEKS}">${html}</div>`;
+  }
+
+  function renderProblems() {
+    const dir = state.settings.dir;
+    const list = problemWords(dir);
+    $("#problemLabel").textContent = list.length ? `· ${list.length}` : "";
+    $("#problemInfo").textContent = list.length
+      ? "Wörter, die du oft vergisst. Die Extra-Runde übt sie zusätzlich und ändert keine Intervalle."
+      : "Noch keine. Hier erscheinen Wörter, bei denen du öfter „Gar nicht“ oder „Nicht ganz“ drückst.";
+    $("#problemList").innerHTML = list.slice(0, 8).map((w) => {
+      const c = state.cards[dir][w.id];
+      return `<li><span class="pw-fr">${frenchHTML(w)}</span><span class="muted small pw-de">${esc(w.de)}</span><span class="pw-n" title="Gar nicht / Nicht ganz">${c.fails || 0}× ✗ · ${c.hards || 0}× ≈</span></li>`;
+    }).join("") + (list.length > 8 ? `<li class="muted small">… und ${list.length - 8} weitere</li>` : "");
+    $("#problemBtn").classList.toggle("hidden", !list.length);
+    $("#problemBtn").textContent = `Extra-Runde (${Math.min(30, list.length)} Wörter)`;
   }
 
   // ------------------------------------------------------------ Wortliste
@@ -696,7 +792,6 @@
     $("#newPerDay").value = state.settings.newPerDay;
     $("#learnedStreak").value = state.settings.learnedStreak;
     $("#dailyGoal").value = state.settings.dailyGoal;
-    $("#typeSetting").checked = state.settings.typing;
     $("#autoSpeak").checked = state.settings.autoSpeak;
     $("#speechRate").value = String(state.settings.speechRate);
     $("#voiceInfo").textContent = !synth ? "Dieser Browser hat keine Sprachausgabe." : frVoice ? `Stimme: ${frVoice.name}` : "Keine französische Stimme gefunden – ggf. in den Systemeinstellungen eine französische Stimme installieren.";
@@ -710,11 +805,10 @@
   }
 
   function renderChrome() {
-    const mode = state.settings.mode === "mixed" ? "mixed" : state.settings.dir;
+    const mode = state.settings.dir;
     document.querySelectorAll("#modeToggle button").forEach((b) => b.classList.toggle("active", b.dataset.mode === mode));
     $("#genderToggle").checked = state.settings.showGender;
-    $("#typeToggle").checked = state.settings.typing;
-    $("#typeSwitch").classList.toggle("hidden", state.settings.dir !== "de-fr");
+
   }
 
   let currentView = "overview";
@@ -750,22 +844,37 @@
   // ======================================================================== Mixed-Modus (Abschnitt 6)
   let mx = null; // { tasks: [], i, task, answered, right, wrong, almost }
 
-  function mixedPool() {
+  const trainType = () => state.settings.trainType || "forms";
+  const trainStats = (t = trainType()) => (t === "forms" ? state.mixed : state.train[t]);
+
+  function mixedPool(t = trainType()) {
+    if (t === "conj") return WORDS.filter((w) => w.conj && knownOnce(w.id) && conjItems(w).length);
+    if (t === "cloze") return WORDS.filter((w) => knownOnce(w.id) && clozeMatch(w));
     return WORDS.filter((w) => hasForms(w) && knownOnce(w.id));
   }
 
-  function renderMixedOverview() {
-    const pool = mixedPool();
-    const m = state.mixed;
-    const total = m.right + m.almost + m.wrong;
-    $("#mxEligible").textContent = pool.length;
-    $("#mxRate").textContent = total ? `${Math.round(((m.right + m.almost * 0.5) / total) * 100)} %` : "–";
-    $("#mxRight").textContent = m.right;
-    $("#mxAlmost").textContent = m.almost;
-    $("#mxWrong").textContent = m.wrong;
-    $("#mxLast").textContent = m.last ? `Letzte Runde: ${m.last}` : "";
-    $("#mxStartBtn").disabled = pool.length === 0;
-    $("#mxStartBtn").textContent = pool.length ? "Training starten" : "Erst Karten lernen (mind. 1× „Wusste ich“)";
+  function renderExtraPanel() {
+    for (const [t, id] of [["forms", "#trainInfoForms"], ["conj", "#trainInfoConj"]]) {
+      const n = mixedPool(t).length;
+      const m = trainStats(t);
+      const total = m.right + m.almost + m.wrong;
+      const rate = total ? ` · ${Math.round(((m.right + m.almost * 0.5) / total) * 100)} % richtig` : "";
+      $(id).textContent = n ? `${n} Wörter${rate}` : t === "conj" ? "erst Verben lernen" : "erst Wörter lernen";
+      $(id).closest("button").disabled = n === 0;
+    }
+  }
+  function startTraining(t) {
+    state.settings.trainType = t;
+    state.settings.mode = "mixed";
+    save();
+    mx = null;
+    startMixed();
+  }
+  function endTraining() {
+    mx = null;
+    state.settings.mode = "cards";
+    save();
+    showView("overview");
   }
 
   const normalize = (s) => s.toLowerCase().replace(/[’`´]/g, "'").replace(/\s+/g, "");
@@ -789,17 +898,120 @@
     return { type: "build", w, target: c, accept, fixedGender, isNoun };
   }
 
+  // ---------- Konjugation
+  // "il/elle va" -> ["il va", "elle va"]; "allé(e)(s)" -> Varianten mit/ohne e/s
+  function expandForm(f) {
+    let base = [f];
+    const pr = f.match(/\b(ils?)\/(elles?)\b/);
+    if (pr) base = [f.replace(pr[0], pr[1]), f.replace(pr[0], pr[2])];
+    const out = new Set();
+    for (const b of base) {
+      if (!/\(/.test(b)) {
+        out.add(b);
+        continue;
+      }
+      for (const e of ["", "e"]) for (const sfx of ["", "s"]) out.add(b.replace(/\(e\)/g, e).replace(/\(s\)/g, sfx));
+    }
+    return [...out];
+  }
+  const SUBJ = /^(que |qu')?(j'|je |tu |il |elle |on |nous |vous |ils |elles )/i;
+  const stripSubject = (f) => f.replace(/^\((tu|nous|vous)\)\s*/, "").replace(SUBJ, "");
+  function personOf(form) {
+    const imp = form.match(/^\((tu|nous|vous)\)/);
+    if (imp) return `(${imp[1]})`;
+    const m = form.replace(/^(que |qu')/, "").match(/^(j'|je |tu |il\/elle |ils\/elles |il |nous |vous )/);
+    if (!m) return "";
+    return m[1] === "j'" ? "je" : m[1].trim();
+  }
+  function conjItems(w) {
+    const items = [];
+    for (const t of w.conj.tenses) {
+      t.forms.forEach((f, i) => {
+        if (f.startsWith("–")) return;
+        items.push({ tense: t.name, form: f, idx: i, person: personOf(f) });
+      });
+    }
+    return items;
+  }
+  function makeConjTask(w) {
+    const items = conjItems(w);
+    const it = items[Math.floor(Math.random() * items.length)];
+    const full = expandForm(it.form.replace(/^\((tu|nous|vous)\)\s*/, ""));
+    const accept = [...new Set([...full, ...full.map(stripSubject)])];
+    const subj = it.form.startsWith("que ") || it.form.startsWith("qu'") ? `que ${it.person}` : it.person;
+    return { type: "conj", w, tense: it.tense, idx: it.idx, person: subj, accept, shown: it.form, isNoun: false, alt: [] };
+  }
+
+  // ---------- Lückentext
+  const escRe = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const clozeCache = new Map();
+  function clozeMatch(w) {
+    if (clozeCache.has(w.id)) return clozeCache.get(w.id);
+    let res = null;
+    if (w.ex && w.ex[0] && !/…/.test(w.fr)) {
+      const cands = new Set();
+      const base = w.fr.replace(/\s*\(.*?\)/g, "").trim();
+      base.split(/\s*\/\s*/).forEach((b) => {
+        cands.add(b);
+        cands.add(b.replace(/^(se |s')/, ""));
+      });
+      (w.forms || []).forEach((c) => cands.add(c.form));
+      if (w.conj) for (const t of w.conj.tenses) for (const f of t.forms) expandForm(f).forEach((x) => {
+        const v = stripSubject(x).replace(/^(me |te |se |nous |vous |m'|t'|s')/, "");
+        if (v && !v.startsWith("–")) cands.add(v);
+      });
+      const sentence = w.ex[0];
+      for (const c of [...cands].filter((c) => c.length >= 2).sort((a, b) => b.length - a.length)) {
+        const re = new RegExp(`(^|[^\\p{L}])(${escRe(c)})(?![\\p{L}])`, "iu");
+        const m = sentence.match(re);
+        if (m) {
+          const start = m.index + m[1].length;
+          res = { start, text: m[2] };
+          break;
+        }
+      }
+    }
+    clozeCache.set(w.id, res);
+    return res;
+  }
+  function makeClozeTask(w) {
+    const m = clozeMatch(w);
+    const s = w.ex[0];
+    const base = w.fr.replace(/\s*\(.*?\)/g, "").trim();
+    return {
+      type: "cloze", w, before: s.slice(0, m.start), after: s.slice(m.start + m.text.length),
+      accept: [m.text], shown: m.text, isNoun: false,
+      alt: normalize(base) !== normalize(m.text) ? [base] : [],
+    };
+  }
+
+  // Bewertung für Konjugation und Lückentext (gleiche Regeln wie beim Formen bilden)
+  function gradeAnswer(t, raw) {
+    const typed = normalize(raw.replace(/[.!?]/g, ""));
+    if (t.accept.some((a) => normalize(a) === typed)) return { result: "right", msg: `✓ Richtig: <b>${esc(t.shown)}</b>` };
+    if (t.accept.some((a) => stripAccents(normalize(a)) === stripAccents(typed))) {
+      return { result: "almost", msg: `≈ Fast richtig – Akzent prüfen: <b>${diffHTML(t.accept.find((a) => stripAccents(normalize(a)) === stripAccents(typed)), raw)}</b>` };
+    }
+    if (t.alt.some((a) => stripAccents(normalize(a)) === stripAccents(typed))) {
+      return { result: "almost", msg: `≈ Fast – das ist die Grundform. Im Satz steht: <b>${esc(t.shown)}</b>` };
+    }
+    return { result: "wrong", msg: `✗ Richtig wäre: <b>${esc(t.shown)}</b>` };
+  }
+
   function startMixed() {
     const pool = shuffle(mixedPool());
     if (!pool.length) {
       mx = null;
+      state.settings.mode = "cards";
       showView("overview");
       toast("Noch keine passenden Wörter gelernt");
       return;
     }
     const tasks = [];
-    for (let i = 0; i < MIXED_ROUND; i++) tasks.push(makeTask(pool[i % pool.length]));
-    mx = { tasks, i: 0, right: 0, wrong: 0, almost: 0, sel: {}, answered: false, done: false };
+    const type = trainType();
+    const make = type === "conj" ? makeConjTask : type === "cloze" ? makeClozeTask : makeTask;
+    for (let i = 0; i < MIXED_ROUND; i++) tasks.push(make(pool[i % pool.length]));
+    mx = { type, tasks, i: 0, right: 0, wrong: 0, almost: 0, sel: {}, answered: false, done: false };
     showView("learn", true);
     renderMixed();
   }
@@ -826,7 +1038,8 @@
     $("#mxInfo").textContent = `Aufgabe ${mx.i + 1}/${mx.tasks.length} · ${themeOf(w)}`;
     $("#mxType").textContent = TYPE_LABEL[w.type];
     $("#mxIdentify").classList.toggle("hidden", t.type !== "identify");
-    $("#mxBuild").classList.toggle("hidden", t.type !== "build");
+    $("#mxBuild").classList.toggle("hidden", t.type === "identify");
+    $("#mxInput").placeholder = t.type === "cloze" ? "Fehlendes Wort eintippen …" : t.type === "conj" ? "Verbform eintippen …" : "Französische Form eingeben …";
     if (!mx.answered) {
       $("#mxFeedback").classList.add("hidden");
       $("#mxTable").classList.add("hidden");
@@ -836,7 +1049,23 @@
         b.disabled = false;
       });
     }
-    if (t.type === "identify") {
+    if (t.type === "conj" || t.type === "cloze") {
+      if (t.type === "conj") {
+        $("#mxTask").textContent = `Konjugieren · ${t.tense}`;
+        $("#mxPrompt").innerHTML = `${FLAG.fr} <span class="word">${esc(t.person)} …</span>`;
+        $("#mxSub").innerHTML = `<b class="ask">${esc(t.w.fr)}</b> · ${esc(t.w.de)}`;
+      } else {
+        $("#mxTask").textContent = "Lückentext: fehlendes Wort eintippen";
+        $("#mxPrompt").innerHTML = `<span class="cloze">${esc(t.before)}<span class="gap">______</span>${esc(t.after)}</span>`;
+        $("#mxSub").innerHTML = `${FLAG.de} ${esc(t.w.ex[1])}`;
+      }
+      if (!mx.answered) {
+        $("#mxInput").value = "";
+        $("#mxInput").disabled = false;
+        $("#mxInput").classList.remove("right", "wrong", "almost");
+        setTimeout(() => $("#mxInput").focus(), 0);
+      }
+    } else if (t.type === "identify") {
       $("#mxTask").textContent = "Form bestimmen: Genus und Numerus wählen";
       $("#mxPrompt").innerHTML = `${FLAG.fr} <span class="word">${esc(t.shown)}</span>`;
       $("#mxSub").textContent = w.de;
@@ -860,13 +1089,22 @@
     const t = mx.tasks[mx.i];
     mx.answered = true;
     mx[result]++;
-    state.mixed[result]++;
+    trainStats(mx.type)[result]++;
     countActivity();
     save();
     const fb = $("#mxFeedback");
     fb.className = `feedback ${result === "right" ? "ok" : result === "almost" ? "almost" : "bad"}`;
     fb.innerHTML = html;
-    $("#mxTable").innerHTML = `<div class="card-panel"><h2>${frenchHTML(t.w)} <span class="muted small">${esc(t.w.de)}</span></h2>${formsHTML(t.w, highlight)}</div>`;
+    const head = `<h2>${frenchHTML(t.w)} ${speakBtn(sayText(t.w))} <span class="muted small">${esc(t.w.de)}</span></h2>`;
+    let body;
+    if (t.type === "conj") {
+      const tense = t.w.conj.tenses.find((x) => x.name === t.tense);
+      body = `<div class="tense"><h4>${esc(t.tense)}</h4><ul>${tense.forms.map((f, i) => `<li class="${i === t.idx ? "hl" : ""}">${esc(f)}</li>`).join("")}</ul></div>`
+        + `<p class="muted small">Hilfsverb: <b>${esc(t.w.conj.aux)}</b> · Partizip: <b>${esc(t.w.conj.pp)}</b></p>`;
+    } else if (t.type === "cloze") {
+      body = `<p class="cloze-full">${esc(t.before)}<mark>${esc(t.shown)}</mark>${esc(t.after)} ${speakBtn(t.w.ex[0])}</p><p class="muted small">${esc(t.w.ex[1])}</p>`;
+    } else body = formsHTML(t.w, highlight);
+    $("#mxTable").innerHTML = `<div class="card-panel">${head}${body}</div>`;
     $("#mxTable").classList.remove("hidden");
     $("#mxNext").classList.remove("hidden");
     $("#mxSessRight").textContent = mx.right + mx.almost;
@@ -920,10 +1158,10 @@
     if (mx.answered) return nextMixed();
     const raw = $("#mxInput").value;
     if (!raw.trim()) return;
-    const { result, msg } = gradeBuild(t, raw);
+    const { result, msg } = t.type === "build" ? gradeBuild(t, raw) : gradeAnswer(t, raw);
     $("#mxInput").classList.add(result === "right" ? "right" : result === "almost" ? "almost" : "wrong");
     $("#mxInput").disabled = true;
-    finishTask(result, msg, [{ g: t.target.g, n: t.target.n }]);
+    finishTask(result, msg, t.target ? [{ g: t.target.g, n: t.target.n }] : null);
   }
 
   function nextMixed() {
@@ -932,7 +1170,7 @@
     mx.answered = false;
     mx.sel = {};
     if (mx.i >= mx.tasks.length) {
-      state.mixed.last = `${mx.right} richtig, ${mx.almost} fast, ${mx.wrong} falsch (${new Date().toLocaleDateString("de-DE")})`;
+      trainStats(mx.type).last = `${mx.right} richtig, ${mx.almost} fast, ${mx.wrong} falsch (${new Date().toLocaleDateString("de-DE")})`;
       save();
     }
     renderMixed();
@@ -941,6 +1179,11 @@
   // ======================================================================== Ereignisse
   document.querySelectorAll(".tab").forEach((t) =>
     t.addEventListener("click", () => {
+      if (state.settings.mode === "mixed") {
+        state.settings.mode = "cards";
+        mx = null;
+        save();
+      }
       if (t.dataset.view === "learn") {
         session = null;
         mx = null;
@@ -952,17 +1195,14 @@
   document.querySelectorAll("#modeToggle button").forEach((b) =>
     b.addEventListener("click", () => {
       const m = b.dataset.mode;
-      if (m === "mixed") state.settings.mode = "mixed";
-      else {
-        state.settings.mode = "cards";
-        state.settings.dir = m;
-      }
+      state.settings.mode = "cards";
+      state.settings.dir = m;
       save();
       renderChrome();
       session = null;
       mx = null;
       showView(currentView === "learn" ? "overview" : currentView);
-      toast(m === "mixed" ? "Formen-Training" : DIR_NAME[m]);
+      toast(DIR_NAME[m]);
     })
   );
 
@@ -995,34 +1235,38 @@
   $("#typeForm").addEventListener("submit", checkTyped);
   const ACCENTS = ["é", "è", "ê", "à", "â", "ç", "ù", "û", "î", "ï", "ô", "œ", "ë"];
   $("#accentRow").innerHTML = ACCENTS.map((a) => `<button type="button" class="accent" data-ch="${a}">${a}</button>`).join("");
-  $("#accentRow").addEventListener("click", (e) => {
+  $("#mxAccentRow").innerHTML = $("#accentRow").innerHTML;
+  const accentClick = (inpSel) => (e) => {
     const b = e.target.closest(".accent");
     if (!b) return;
-    const inp = $("#typeInput");
+    const inp = $(inpSel);
     const [a, z] = [inp.selectionStart ?? inp.value.length, inp.selectionEnd ?? inp.value.length];
     inp.value = inp.value.slice(0, a) + b.dataset.ch + inp.value.slice(z);
     inp.focus();
     inp.setSelectionRange(a + 1, a + 1);
-  });
-  const setTyping = (on) => {
-    state.settings.typing = on;
-    save();
-    renderChrome();
-    if (session && !session.revealed) renderCard();
   };
-  $("#typeToggle").addEventListener("change", (e) => setTyping(e.target.checked));
-  $("#typeSetting").addEventListener("change", (e) => setTyping(e.target.checked));
+  $("#accentRow").addEventListener("click", accentClick("#typeInput"));
+  $("#mxAccentRow").addEventListener("click", accentClick("#mxInput"));
+  $("#methodSel").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-m]");
+    if (!b) return;
+    state.settings.method = b.dataset.m;
+    save();
+    session = null;
+    renderOverview();
+  });
   $("#rateBar").addEventListener("click", (e) => {
     const b = e.target.closest("[data-rate]");
     if (b) rate(b.dataset.rate);
   });
 
-  $("#mxStartBtn").addEventListener("click", startMixed);
-  $("#mxAgain").addEventListener("click", startMixed);
-  $("#mxBack").addEventListener("click", () => {
-    mx = null;
-    showView("overview");
+  $("#extraPanel").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-train]");
+    if (b && !b.disabled) startTraining(b.dataset.train);
   });
+  $("#problemBtn").addEventListener("click", startPractice);
+  $("#mxAgain").addEventListener("click", startMixed);
+  $("#mxBack").addEventListener("click", endTraining);
   $("#mxNext").addEventListener("click", nextMixed);
   $("#mxBuild").addEventListener("submit", checkBuild);
   $("#mxIdentify").addEventListener("click", (e) => {
@@ -1239,6 +1483,10 @@
     for (const c of data.custom || []) if (!ids.has(c.id)) state.custom.push(c);
     const tot = (m) => (m ? m.right + m.almost + m.wrong : 0);
     if (tot(data.mixed) > tot(state.mixed)) state.mixed = { ...state.mixed, ...data.mixed };
+    for (const k of ["conj", "cloze"]) {
+      const theirs = (data.train || {})[k];
+      if (tot(theirs) > tot(state.train[k])) state.train[k] = { ...state.train[k], ...theirs };
+    }
   }
 
   // Offline-Nutzung, wenn die App unter einer Webadresse läuft (GitHub Pages o. Ä.)
@@ -1247,7 +1495,7 @@
   }
 
   // Für automatische Tests
-  window.__vocab = { schedule, fmtInterval, gradeBuild, makeTask, gradeTyped, sayText, streakInfo, mergeState, byId };
+  window.__vocab = { makeConjTask, makeClozeTask, gradeAnswer, clozeMatch, problemWords, expandForm, schedule, fmtInterval, gradeBuild, makeTask, gradeTyped, sayText, streakInfo, mergeState, byId };
 
   // ------------------------------------------------------------ Start
   renderChrome();

@@ -19,7 +19,6 @@
     <div class="segmented" id="modeToggle" role="group" aria-label="Modus">
       <button data-mode="de-fr" title="Deutsch → Französisch"><svg class="flag" viewBox="0 0 5 3" aria-label="Deutsch"><rect width="5" height="1" fill="#000"/><rect y="1" width="5" height="1" fill="#dd0000"/><rect y="2" width="5" height="1" fill="#ffce00"/></svg><span class="arrow">→</span><svg class="flag" viewBox="0 0 3 2" aria-label="Französisch"><rect width="1" height="2" fill="#002654"/><rect x="1" width="1" height="2" fill="#fff"/><rect x="2" width="1" height="2" fill="#ce1126"/></svg></button>
       <button data-mode="fr-de" title="Französisch → Deutsch"><svg class="flag" viewBox="0 0 3 2" aria-label="Französisch"><rect width="1" height="2" fill="#002654"/><rect x="1" width="1" height="2" fill="#fff"/><rect x="2" width="1" height="2" fill="#ce1126"/></svg><span class="arrow">→</span><svg class="flag" viewBox="0 0 5 3" aria-label="Deutsch"><rect width="5" height="1" fill="#000"/><rect y="1" width="5" height="1" fill="#dd0000"/><rect y="2" width="5" height="1" fill="#ffce00"/></svg></button>
-      <button data-mode="mixed" title="Formen-Training (Mixed)">Mixed</button>
     </div>
   </header>
 
@@ -40,6 +39,14 @@
             <div><div class="big" id="newCount">0</div><div class="muted">neue Karten heute</div></div>
           </div>
           <p class="muted small center" id="newSource"></p>
+          <div class="method-box" id="methodBox">
+            <div class="segmented method" id="methodSel" role="group" aria-label="Lernmethode">
+              <button data-m="card">Karteikarte</button>
+              <button data-m="cloze">Lückentext</button>
+              <button data-m="mix">Gemischt</button>
+            </div>
+            <p class="muted small center" id="methodDesc"></p>
+          </div>
           <button class="btn primary wide" id="startBtn">Lernen starten</button>
         </div>
         <div class="card-panel" id="streakPanel">
@@ -68,29 +75,22 @@
           <div class="progress thin" id="progressBarOther"><div class="seg learned"></div><div class="seg learning"></div><div class="seg new"></div></div>
           <p class="muted small" id="otherSummary"></p>
         </div>
+        <div class="card-panel" id="problemPanel">
+          <h2>Problemwörter <span class="muted small" id="problemLabel"></span></h2>
+          <p class="muted small" id="problemInfo"></p>
+          <ul class="problem-list" id="problemList"></ul>
+          <button class="btn wide" id="problemBtn">Extra-Runde</button>
+        </div>
+        <div class="card-panel" id="extraPanel">
+          <h2>Extra-Training</h2>
+          <p class="muted small">Formen und Konjugation üben mit Wörtern, die du schon mindestens einmal gewusst hast. Zählt fürs Tagesziel, ändert aber keine Intervalle.</p>
+          <div class="extra-row">
+            <button class="btn" data-train="forms"><b>Formen</b><small id="trainInfoForms"></small></button>
+            <button class="btn" data-train="conj"><b>Konjugation</b><small id="trainInfoConj"></small></button>
+          </div>
+        </div>
       </div>
 
-      <!-- Übersicht (Mixed) -->
-      <div id="ovMixed" class="hidden">
-        <div class="card-panel">
-          <h2>Formen-Training</h2>
-          <p class="muted small">Genus und Numerus üben mit Wörtern, die du schon mindestens einmal gewusst hast (Nomen, Adjektive, Begleiter). Ändert die Wiederholungs-Intervalle nicht.</p>
-          <div class="due-box">
-            <div><div class="big" id="mxEligible">0</div><div class="muted">Wörter verfügbar</div></div>
-            <div><div class="big" id="mxRate">–</div><div class="muted">richtig gesamt</div></div>
-          </div>
-          <button class="btn primary wide" id="mxStartBtn">Training starten</button>
-        </div>
-        <div class="card-panel">
-          <h2>Statistik</h2>
-          <ul class="legend">
-            <li><i class="dot learned"></i> Richtig <b id="mxRight">0</b></li>
-            <li><i class="dot learning"></i> Fast richtig <b id="mxAlmost">0</b></li>
-            <li><i class="dot wrong"></i> Falsch <b id="mxWrong">0</b></li>
-          </ul>
-          <p class="muted small" id="mxLast"></p>
-        </div>
-      </div>
     </section>
 
     <!-- Lernen (Karten) -->
@@ -102,11 +102,6 @@
             <input type="checkbox" id="genderToggle">
             <span class="slider"></span>
             <span class="switch-label">Genus (le/la)</span>
-          </label>
-          <label class="switch" id="typeSwitch">
-            <input type="checkbox" id="typeToggle">
-            <span class="slider"></span>
-            <span class="switch-label">Tippen</span>
           </label>
         </div>
         <div id="flashcard" class="flashcard" tabindex="0">
@@ -170,6 +165,7 @@
           </div>
           <form id="mxBuild" class="hidden" autocomplete="off">
             <input type="text" id="mxInput" class="answer" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Französische Form eingeben …">
+            <div class="accent-row" id="mxAccentRow"></div>
             <button class="btn primary wide" type="submit">Prüfen</button>
           </form>
           <div class="feedback hidden" id="mxFeedback"></div>
@@ -232,9 +228,6 @@
         </label>
         <label class="row">Tagesziel (Karten pro Tag)
           <input type="number" id="dailyGoal" min="5" max="500" step="5">
-        </label>
-        <label class="row">Antwort eintippen (Deutsch → Französisch)
-          <span class="switch"><input type="checkbox" id="typeSetting"><span class="slider"></span></span>
         </label>
       </div>
       <div class="card-panel">

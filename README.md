@@ -1,6 +1,6 @@
 # BonMot – Französisch-Vokabeltrainer
 
-Lokale Web-App zum Lernen der rund 1100 wichtigsten französischen Wörter mit Spaced Repetition.
+Lokale Web-App zum Lernen der rund 1200 wichtigsten französischen Wörter mit Spaced Repetition.
 
 **Starten:** `index.html` per Doppelklick im Browser öffnen. Kein Server, keine Installation.
 
@@ -18,11 +18,14 @@ Lokale Web-App zum Lernen der rund 1100 wichtigsten französischen Wörter mit S
 - Karteikarten DE → FR / FR → DE mit getrenntem Fortschritt
 - Neue Karten kommen nach Themen sortiert (Reihenfolge der Dateien in `tools/data/`), innerhalb eines Themas nach Lexique-Häufigkeit (Zahlen und Kalender in natürlicher Reihenfolge); Wiederholungen bleiben gemischt
 - Aussprache: 🔊 bei Wort und Beispielsatz (Sprachausgabe des Browsers), optional automatisch beim Aufdecken
-- Tippmodus (DE → FR): Antwort eintippen, Akzent-Buttons, Prüfung wie im Formen-Training; die App markiert den passenden Bewertungs-Button, Enter übernimmt ihn
+- Lernmethoden (DE → FR, Auswahl in der Übersicht): Karteikarte, Lückentext oder Gemischt (zufällig je Karte). Alle zählen voll für die Wiederholungs-Intervalle; beim Lückentext schlägt die App die Bewertung vor (Enter übernimmt). Neue Wörter kommen immer zuerst als Karteikarte, FR → DE immer als Karteikarte
 - Tagesziel und Kalender der letzten 18 Wochen in der Übersicht
 - Eigene Wörter im Tab „Wörter“ hinzufügen (werden als Erstes gelernt, können wieder gelöscht werden)
 - Konjugationstabellen (Verben) und Formentabellen (Nomen, Adjektive, Begleiter)
-- Mixed-Modus: Formen-Training (Genus/Numerus bestimmen, Formen bilden), eigene Statistik, ändert keine Intervalle
+- Extra-Training in der Übersicht (ändert keine Intervalle, je eigene Statistik):
+  - Formen: Genus/Numerus bestimmen, Formen bilden
+  - Konjugation: Zeit + Person vorgegeben, Verbform eintippen (mit oder ohne Pronomen)
+- Problemwörter in der Übersicht (oft „Gar nicht“/„Nicht ganz“) mit Extra-Runde, die keine Intervalle ändert
 
 Warum `words.js` statt `words.json`? Browser blockieren `fetch()` auf lokale Dateien (file://). Eine Skriptdatei mit den Daten lädt dagegen überall.
 
