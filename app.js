@@ -36,14 +36,31 @@
       dir: "de-fr", mode: "cards", showGender: true, newPerDay: 20, learnedStreak: 3,
       dailyGoal: 30, method: "card", autoSpeak: false, speechRate: 0.9, trainType: "forms",
     },
-    cards: { "de-fr": {}, "fr-de": {} }, // id -> Kartenzustand
-    daily: { "de-fr": {}, "fr-de": {} }, // "YYYY-MM-DD" -> Anzahl neu eingeführter Karten
+    cards: {}, // id -> Kartenzustand (ein gemeinsamer Fortschritt für beide Lernrichtungen)
+    daily: {}, // "YYYY-MM-DD" -> Anzahl neu eingeführter Karten
     mixed: { right: 0, almost: 0, wrong: 0, last: null }, // Formen-Training, unabhängig von den Karten
     train: { conj: { right: 0, almost: 0, wrong: 0, last: null }, cloze: { right: 0, almost: 0, wrong: 0, last: null } },
     history: {}, // "YYYY-MM-DD" -> Anzahl bewerteter Karten/Aufgaben (für Serie, Tagesziel, Kalender)
     custom: [], // eigene Wörter
     lastBackup: null,
   });
+
+  // Früher getrennt nach Lernrichtung: zusammenführen, pro Wort gilt der weiter fortgeschrittene Stand
+  const better = (a, b) => (!a ? b : !b ? a : (b.reps || 0) > (a.reps || 0) || ((b.reps || 0) === (a.reps || 0) && (b.last || 0) > (a.last || 0)) ? b : a);
+  function flattenCards(cards) {
+    if (!cards) return {};
+    if (!cards["de-fr"] && !cards["fr-de"]) return { ...cards };
+    const out = {};
+    for (const dir of ["de-fr", "fr-de"]) for (const [id, c] of Object.entries(cards[dir] || {})) out[id] = better(out[id], c);
+    return out;
+  }
+  function flattenDaily(daily) {
+    if (!daily) return {};
+    if (!daily["de-fr"] && !daily["fr-de"]) return { ...daily };
+    const out = {};
+    for (const dir of ["de-fr", "fr-de"]) for (const [k, v] of Object.entries(daily[dir] || {})) out[k] = Math.max(out[k] || 0, v);
+    return out;
+  }
 
   function load() {
     let raw = null;
@@ -56,8 +73,8 @@
     if (!raw) return d;
     return {
       settings: { ...d.settings, ...raw.settings },
-      cards: { ...d.cards, ...raw.cards },
-      daily: { ...d.daily, ...raw.daily },
+      cards: flattenCards(raw.cards),
+      daily: flattenDaily(raw.daily),
       mixed: { ...d.mixed, ...raw.mixed },
       train: { conj: { ...d.train.conj, ...(raw.train || {}).conj }, cloze: { ...d.train.cloze, ...(raw.train || {}).cloze } },
       history: { ...(raw.history || {}) },
@@ -77,8 +94,8 @@
   // Migration: laufende Nummern (erste Testversion) -> stabile IDs
   (function migrate() {
     let changed = false;
-    for (const dir of ["de-fr", "fr-de"]) {
-      const cards = state.cards[dir];
+    {
+      const cards = state.cards;
       for (const k of Object.keys(cards)) {
         if (/^\d+$/.test(k)) {
           const id = LEGACY_IDS[Number(k) - 1];
@@ -90,13 +107,11 @@
     }
     // Verlauf für Serie/Kalender aus vorhandenen Karten nachtragen (ungefähr: letzter Lerntag je Karte)
     if (!Object.keys(state.history).length) {
-      for (const dir of ["de-fr", "fr-de"]) {
-        for (const c of Object.values(state.cards[dir])) {
-          if (!c.last) continue;
-          const k = dayKey(c.last);
-          state.history[k] = (state.history[k] || 0) + 1;
-          changed = true;
-        }
+      for (const c of Object.values(state.cards)) {
+        if (!c.last) continue;
+        const k = dayKey(c.last);
+        state.history[k] = (state.history[k] || 0) + 1;
+        changed = true;
       }
     }
     // Tipp-Schalter -> Lernmethode; Mixed ist kein eigener Modus mehr
@@ -221,10 +236,10 @@
 
   // ------------------------------------------------------------ Statistik
   const isLearned = (c) => c && c.streak >= state.settings.learnedStreak;
-  const knownOnce = (id) => ["de-fr", "fr-de"].some((d) => (state.cards[d][id]?.reps || 0) >= 1);
+  const knownOnce = (id) => (state.cards[id]?.reps || 0) >= 1;
 
   function stats(dir, words = WORDS) {
-    const cards = state.cards[dir];
+    const cards = state.cards;
     let learned = 0, learning = 0, due = 0;
     const end = endOfToday();
     for (const w of words) {
@@ -239,13 +254,13 @@
 
   // Neue Karten nach Themen sortiert (Reihenfolge der Datendateien), innerhalb eines Themas nach Häufigkeit
   function newPool(dir) {
-    const cards = state.cards[dir];
+    const cards = state.cards;
     const fresh = WORDS.filter((w) => !cards[w.id]);
     return [...fresh.filter((w) => w.custom), ...fresh.filter((w) => !w.custom)]; // eigene Wörter zuerst
   }
 
   function newToday(dir) {
-    const introduced = state.daily[dir][todayKey()] || 0;
+    const introduced = state.daily[todayKey()] || 0;
     return Math.min(newPool(dir).length, Math.max(0, state.settings.newPerDay - introduced));
   }
 
@@ -262,7 +277,7 @@
 
   function buildQueue(extraNew = 0) {
     const dir = state.settings.dir;
-    const cards = state.cards[dir];
+    const cards = state.cards;
     const end = endOfToday();
     // Wiederholungen immer global und gemischt
     const due = shuffle(WORDS.filter((w) => cards[w.id] && cards[w.id].due <= end).map((w) => w.id));
@@ -282,7 +297,7 @@
   // Problemwörter: oft „Gar nicht“ (zählt voll) oder „Nicht ganz“ (zählt halb)
   const problemScore = (c) => (c ? (c.fails || 0) + 0.5 * (c.hards || 0) + (c.fails ? 0 : c.lapses || 0) : 0);
   function problemWords(dir = state.settings.dir) {
-    const cards = state.cards[dir];
+    const cards = state.cards;
     return WORDS.filter((w) => problemScore(cards[w.id]) >= 2)
       .sort((a, b) => problemScore(cards[b.id]) - problemScore(cards[a.id]));
   }
@@ -308,10 +323,10 @@
   };
   function methodFor(w) {
     const dir = state.settings.dir;
-    if (dir !== "de-fr" || !state.cards[dir][w.id]) return "card";
+    const isNew = !state.cards[w.id];
     let m = state.settings.method || "card";
     if (m === "type") m = "card"; // Tippen gibt es nicht mehr
-    if (m === "mix") m = Math.random() < 0.5 ? "card" : "cloze";
+    if (m === "mix") m = isNew || Math.random() < 0.5 ? "card" : "cloze"; // Gemischt: neue Wörter als Karteikarte
     if (m === "cloze" && !clozeMatch(w)) m = "card";
     return m;
   }
@@ -343,13 +358,13 @@
       nextCard();
       return;
     }
-    const prev = state.cards[dir][id];
+    const prev = state.cards[id];
     if (!prev) {
       const k = todayKey();
-      state.daily[dir][k] = (state.daily[dir][k] || 0) + 1;
+      state.daily[k] = (state.daily[k] || 0) + 1;
     }
     const next = schedule(prev, rating);
-    state.cards[dir][id] = next;
+    state.cards[id] = next;
     countActivity();
     save();
     session.reviewed++;
@@ -519,7 +534,7 @@
     }
     const w = byId.get(session.current);
     const dir = state.settings.dir;
-    const card = state.cards[dir][w.id];
+    const card = state.cards[w.id];
     $("#sessionInfo").textContent = session.practice
       ? `Extra-Runde Problemwörter · ${session.queue.length + 1} übrig · ändert keine Intervalle`
       : `${session.queue.length + 1} übrig · ${card ? "Wiederholung" : "neu"} · ${themeOf(w)}`;
@@ -530,7 +545,7 @@
     $("#cardFront").innerHTML = session.cm === "cloze"
       ? (() => {
         const t = (session.clozeTask = session.clozeTask && session.clozeTask.w === w ? session.clozeTask : makeClozeTask(w));
-        return `<span class="cloze">${esc(t.before)}<span class="gap">______</span>${esc(t.after)}</span><div class="cloze-hint muted">${FLAG.de} ${esc(w.ex[1])}</div><div class="cloze-word muted small">${esc(w.de)}</div>`;
+        return `<span class="cloze">${esc(t.before)}<span class="gap">______</span>${esc(t.after)}</span><div class="cloze-hint muted">${FLAG.de} ${esc(w.ex[1])}</div><div class="cloze-word muted small">${esc(w.de)}${card ? "" : ` · neues Wort, beginnt mit „${esc(t.shown.slice(0, 1))}…“`}</div>`;
       })()
       : dir === "de-fr" ? germanHTML(w) : `${frenchHTML(w)} ${say}`;
     $("#flashcard").classList.toggle("is-cloze", session.cm === "cloze");
@@ -578,6 +593,7 @@
   function reveal() {
     if (!session || session.current == null || session.revealed) return;
     session.revealed = true;
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); // Tasten 1–4 sofort nutzbar
     renderCard();
     if (state.settings.autoSpeak) speak(sayText(byId.get(session.current)));
   }
@@ -662,7 +678,6 @@
   // ------------------------------------------------------------ Übersicht
   function renderOverview() {
     const dir = state.settings.dir;
-    const other = dir === "de-fr" ? "fr-de" : "de-fr";
     const s = stats(dir);
     const nNew = newToday(dir);
     $("#dueCount").textContent = s.due;
@@ -670,22 +685,18 @@
     $("#cLearned").textContent = s.learned;
     $("#cLearning").textContent = s.learning;
     $("#cNew").textContent = s.fresh;
-    $("#dirLabel").textContent = `· ${DIR_NAME[dir]}`;
-    $("#otherDirLabel").textContent = `· ${DIR_NAME[other]}`;
+    $("#dirLabel").textContent = "· beide Richtungen";
     document.querySelectorAll(".streakN").forEach((e) => (e.textContent = state.settings.learnedStreak));
     setBar($("#progressBar"), s);
-    const o = stats(other);
-    setBar($("#progressBarOther"), o);
-    $("#otherSummary").textContent = `${o.learned} gelernt · ${o.learning} in Arbeit · ${o.fresh} neu · ${o.due} fällig`;
     const next = newPool(dir)[0];
     $("#newSource").textContent = next ? `Neue Wörter nach Themen · aktuell: ${themeOf(next)}` : "Alle Wörter sind eingeführt";
     renderStreak();
     renderProblems();
     renderExtraPanel();
     const m = state.settings.method || "card";
-    $("#methodBox").classList.toggle("hidden", dir !== "de-fr");
+
     document.querySelectorAll("#methodSel button").forEach((b) => b.classList.toggle("active", b.dataset.m === m));
-    $("#methodDesc").textContent = METHOD_DESC[m] + (m === "card" ? "" : " Neue Wörter kommen zuerst als Karteikarte.");
+    $("#methodDesc").textContent = METHOD_DESC[m] + (m === "mix" ? " Neue Wörter kommen zuerst als Karteikarte." : m === "cloze" ? " Bei neuen Wörtern hilft dir der Anfangsbuchstabe." : "");
     const nothing = s.due + nNew === 0;
     $("#startBtn").textContent = nothing ? "Nichts fällig – trotzdem neue Karten lernen" : `Lernen starten (${s.due + nNew})`;
   }
@@ -757,7 +768,7 @@
       ? "Wörter, die du oft vergisst. Die Extra-Runde übt sie zusätzlich und ändert keine Intervalle."
       : "Noch keine. Hier erscheinen Wörter, bei denen du öfter „Gar nicht“ oder „Nicht ganz“ drückst.";
     $("#problemList").innerHTML = list.slice(0, 8).map((w) => {
-      const c = state.cards[dir][w.id];
+      const c = state.cards[w.id];
       return `<li><span class="pw-fr">${frenchHTML(w)}</span><span class="muted small pw-de">${esc(w.de)}</span><span class="pw-n" title="Gar nicht / Nicht ganz">${c.fails || 0}× ✗ · ${c.hards || 0}× ≈</span></li>`;
     }).join("") + (list.length > 8 ? `<li class="muted small">… und ${list.length - 8} weitere</li>` : "");
     $("#problemBtn").classList.toggle("hidden", !list.length);
@@ -778,7 +789,7 @@
       const th = themeOf(w);
       const head = !q && th !== lastTheme ? `<li class="theme-head">${esc(th)}</li>` : "";
       lastTheme = th;
-      const c = state.cards[dir][w.id];
+      const c = state.cards[w.id];
       const st = !c ? "new" : isLearned(c) ? "learned" : "learning";
       const more = w.type === "verb" ? `<details class="conj inline" data-kind="conj" data-id="${esc(w.id)}"><summary>Konjugation</summary></details>`
         : hasForms(w) ? `<details class="conj inline" data-kind="forms" data-id="${esc(w.id)}"><summary>Formen</summary></details>` : "";
@@ -1399,7 +1410,7 @@
     }
     const id = b.dataset.del;
     state.custom = state.custom.filter((c) => c.id !== id);
-    for (const d of ["de-fr", "fr-de"]) delete state.cards[d][id];
+    delete state.cards[id];
     save();
     syncCustom();
     renderList();
@@ -1470,14 +1481,11 @@
 
   // Import: pro Karte gilt der zuletzt gelernte Stand, Verlauf und eigene Wörter werden vereinigt
   function mergeState(data) {
-    for (const dir of ["de-fr", "fr-de"]) {
-      const mine = state.cards[dir], theirs = (data.cards || {})[dir] || {};
-      for (const [id, c] of Object.entries(theirs)) {
-        if (!mine[id] || (c.last || 0) > (mine[id].last || 0)) mine[id] = c;
-      }
-      const dm = state.daily[dir], dt = (data.daily || {})[dir] || {};
-      for (const [k, v] of Object.entries(dt)) dm[k] = Math.max(dm[k] || 0, v);
+    const theirs = flattenCards(data.cards);
+    for (const [id, c] of Object.entries(theirs)) {
+      if (!state.cards[id] || (c.last || 0) > (state.cards[id].last || 0)) state.cards[id] = c;
     }
+    for (const [k, v] of Object.entries(flattenDaily(data.daily))) state.daily[k] = Math.max(state.daily[k] || 0, v);
     for (const [k, v] of Object.entries(data.history || {})) state.history[k] = Math.max(state.history[k] || 0, v);
     const ids = new Set(state.custom.map((c) => c.id));
     for (const c of data.custom || []) if (!ids.has(c.id)) state.custom.push(c);

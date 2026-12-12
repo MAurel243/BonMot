@@ -15,10 +15,10 @@ Lokale Web-App zum Lernen der rund 1200 wichtigsten französischen Wörter mit S
 - `manifest.webmanifest`, `sw.js`, `icon*.png/svg`: damit die App auf dem Handy installierbar ist und offline läuft (nur wenn sie unter einer https-Adresse liegt)
 
 ## Funktionen
-- Karteikarten DE → FR / FR → DE mit getrenntem Fortschritt
+- Karteikarten DE → FR / FR → DE mit einem gemeinsamen Fortschritt (die Richtung bestimmt nur die Anzeige)
 - Neue Karten kommen nach Themen sortiert (Reihenfolge der Dateien in `tools/data/`), innerhalb eines Themas nach Lexique-Häufigkeit (Zahlen und Kalender in natürlicher Reihenfolge); Wiederholungen bleiben gemischt
 - Aussprache: 🔊 bei Wort und Beispielsatz (Sprachausgabe des Browsers), optional automatisch beim Aufdecken
-- Lernmethoden (DE → FR, Auswahl in der Übersicht): Karteikarte, Lückentext oder Gemischt (zufällig je Karte). Alle zählen voll für die Wiederholungs-Intervalle; beim Lückentext schlägt die App die Bewertung vor (Enter übernimmt). Neue Wörter kommen immer zuerst als Karteikarte, FR → DE immer als Karteikarte
+- Lernmethoden (DE → FR, Auswahl in der Übersicht): Karteikarte, Lückentext oder Gemischt (zufällig je Karte). Alle zählen voll für die Wiederholungs-Intervalle; beim Lückentext schlägt die App die Bewertung vor (Enter übernimmt). Beim Lückentext zeigen neue Wörter den Anfangsbuchstaben als Hilfe, bei „Gemischt“ kommen sie zuerst als Karteikarte
 - Tagesziel und Kalender der letzten 18 Wochen in der Übersicht
 - Eigene Wörter im Tab „Wörter“ hinzufügen (werden als Erstes gelernt, können wieder gelöscht werden)
 - Konjugationstabellen (Verben) und Formentabellen (Nomen, Adjektive, Begleiter)
@@ -35,7 +35,7 @@ Warum `words.js` statt `words.json`? Browser blockieren `fetch()` auf lokale Dat
 - **Nicht ganz:** neue Karte in ca. 10 Min. (später in der Sitzung) nochmal; bei Wiederholungen etwas länger als bisher (×1,2), Faktor sinkt
 - **Gar nicht:** Karte kommt in derselben Sitzung nach 3 Karten wieder, Faktor sinkt
 - **Gelernt:** 3× hintereinander „Wusste ich“ (einstellbar)
-- 20 neue Karten pro Tag (einstellbar), Fortschritt getrennt je Lernrichtung
+- 20 neue Karten pro Tag (einstellbar)
 - Tastatur: Leertaste = aufdecken, 1–4 = bewerten
 
 Der Fortschritt liegt in `localStorage` des Browsers. Unter „Einstellungen“ lässt er sich als Datei exportieren und importieren. Beim Import werden beide Stände zusammengeführt (pro Karte gilt der zuletzt gelernte Stand), so kann man zwischen Laptop und Handy wechseln.
