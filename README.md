@@ -48,3 +48,5 @@ Der Fortschritt liegt in `localStorage` des Browsers. Unter „Einstellungen“ 
 5. Am Handy öffnen und „Zum Home-Bildschirm“ wählen (iPhone: Safari → Teilen; Android: Chrome → ⋮ → App installieren). Danach läuft sie auch offline.
 
 Im Repository liegen nur App und Vokabeln, der Lernfortschritt bleibt auf dem Gerät.
+
+**Updates:** In `index.html` hängen an `style.css`, `words.js` und `app.js` Versionsnummern (`?v=…`). Sie werden bei jeder Änderung erhöht, damit Browser nie alte und neue Dateien mischen.

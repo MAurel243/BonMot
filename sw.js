@@ -1,5 +1,5 @@
 // Offline-Cache für die installierte App. Version erhöhen, wenn sich Dateien ändern.
-const CACHE = "bonmot-v3";
+const CACHE = "bonmot-v5";
 const FILES = ["./", "index.html", "style.css", "app.js", "words.js", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png"];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
@@ -11,7 +11,7 @@ self.addEventListener("activate", (e) => {
 self.addEventListener("fetch", (e) => {
   if (e.request.method !== "GET") return;
   e.respondWith(
-    fetch(e.request)
+    fetch(e.request, { cache: "no-cache" }) // immer beim Server nachfragen, damit Updates sofort ankommen
       .then((r) => {
         const copy = r.clone();
         caches.open(CACHE).then((c) => c.put(e.request, copy));
