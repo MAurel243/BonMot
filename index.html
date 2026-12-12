@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#2b59c3">
+  <title>BonMot – Französisch lernen</title>
+  <meta name="claude:search" content="Ein Karteikarten-Vokabeltrainer für Französisch mit Spaced Repetition, ähnlich wie Anki, mit über 1000 Wörtern nach Themen sortiert. Man deckt Karten auf und bewertet sie mit vier Buttons, wählt die Lernrichtung Deutsch-Französisch oder umgekehrt, schlägt Konjugationen und Formentabellen nach und übt Genus und Numerus im Formen-Training. Schlichtes Design mit Fortschrittsbalken.">
+  <link rel="stylesheet" href="style.css">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="BonMot">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><svg class="flag" viewBox="0 0 3 2" aria-label="Französisch"><rect width="1" height="2" fill="#002654"/><rect x="1" width="1" height="2" fill="#fff"/><rect x="2" width="1" height="2" fill="#ce1126"/></svg> <span>BonMot</span></div>
+    <div class="segmented" id="modeToggle" role="group" aria-label="Modus">
+      <button data-mode="de-fr" title="Deutsch → Französisch"><svg class="flag" viewBox="0 0 5 3" aria-label="Deutsch"><rect width="5" height="1" fill="#000"/><rect y="1" width="5" height="1" fill="#dd0000"/><rect y="2" width="5" height="1" fill="#ffce00"/></svg><span class="arrow">→</span><svg class="flag" viewBox="0 0 3 2" aria-label="Französisch"><rect width="1" height="2" fill="#002654"/><rect x="1" width="1" height="2" fill="#fff"/><rect x="2" width="1" height="2" fill="#ce1126"/></svg></button>
+      <button data-mode="fr-de" title="Französisch → Deutsch"><svg class="flag" viewBox="0 0 3 2" aria-label="Französisch"><rect width="1" height="2" fill="#002654"/><rect x="1" width="1" height="2" fill="#fff"/><rect x="2" width="1" height="2" fill="#ce1126"/></svg><span class="arrow">→</span><svg class="flag" viewBox="0 0 5 3" aria-label="Deutsch"><rect width="5" height="1" fill="#000"/><rect y="1" width="5" height="1" fill="#dd0000"/><rect y="2" width="5" height="1" fill="#ffce00"/></svg></button>
+      <button data-mode="mixed" title="Formen-Training (Mixed)">Mixed</button>
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button class="tab" data-view="overview">Übersicht</button>
+    <button class="tab" data-view="learn">Lernen</button>
+    <button class="tab" data-view="list">Wörter</button>
+    <button class="tab" data-view="settings" aria-label="Einstellungen" title="Einstellungen">⚙</button>
+  </nav>
+
+  <main>
+    <!-- Übersicht (Karten) -->
+    <section id="view-overview" class="view">
+      <div id="ovCards">
+        <div class="card-panel">
+          <div class="due-box">
+            <div><div class="big" id="dueCount">0</div><div class="muted">heute fällig</div></div>
+            <div><div class="big" id="newCount">0</div><div class="muted">neue Karten heute</div></div>
+          </div>
+          <p class="muted small center" id="newSource"></p>
+          <button class="btn primary wide" id="startBtn">Lernen starten</button>
+        </div>
+        <div class="card-panel" id="streakPanel">
+          <div class="streak-row">
+            <div class="goal">
+              <div class="small"><b id="goalDone">0</b> / <span id="goalTarget">30</span> Karten heute</div>
+              <div class="progress thin"><div class="seg learned" id="goalBar"></div></div>
+              <div class="muted small" id="goalNote"></div>
+            </div>
+          </div>
+          <div class="heatmap" id="heatmap" aria-label="Lerntage der letzten Wochen"></div>
+          <p class="muted small heat-legend">Weniger <i class="hm l0"></i><i class="hm l1"></i><i class="hm l2"></i><i class="hm l3"></i><i class="hm l4"></i> Mehr · <i class="hm l3 goal-hit"></i> Tagesziel erreicht</p>
+        </div>
+        <div class="card-panel">
+          <h2>Fortschritt <span class="muted small" id="dirLabel"></span></h2>
+          <div class="progress" id="progressBar"><div class="seg learned"></div><div class="seg learning"></div><div class="seg new"></div></div>
+          <ul class="legend">
+            <li><i class="dot learned"></i> Gelernt <b id="cLearned">0</b></li>
+            <li><i class="dot learning"></i> In Arbeit <b id="cLearning">0</b></li>
+            <li><i class="dot new"></i> Neu <b id="cNew">0</b></li>
+          </ul>
+          <p class="muted small">Gelernt = <span class="streakN">3</span>× hintereinander „Wusste ich“ oder „Sehr leicht“.</p>
+        </div>
+        <div class="card-panel">
+          <h2>Andere Richtung <span class="muted small" id="otherDirLabel"></span></h2>
+          <div class="progress thin" id="progressBarOther"><div class="seg learned"></div><div class="seg learning"></div><div class="seg new"></div></div>
+          <p class="muted small" id="otherSummary"></p>
+        </div>
+      </div>
+
+      <!-- Übersicht (Mixed) -->
+      <div id="ovMixed" class="hidden">
+        <div class="card-panel">
+          <h2>Formen-Training</h2>
+          <p class="muted small">Genus und Numerus üben mit Wörtern, die du schon mindestens einmal gewusst hast (Nomen, Adjektive, Begleiter). Ändert die Wiederholungs-Intervalle nicht.</p>
+          <div class="due-box">
+            <div><div class="big" id="mxEligible">0</div><div class="muted">Wörter verfügbar</div></div>
+            <div><div class="big" id="mxRate">–</div><div class="muted">richtig gesamt</div></div>
+          </div>
+          <button class="btn primary wide" id="mxStartBtn">Training starten</button>
+        </div>
+        <div class="card-panel">
+          <h2>Statistik</h2>
+          <ul class="legend">
+            <li><i class="dot learned"></i> Richtig <b id="mxRight">0</b></li>
+            <li><i class="dot learning"></i> Fast richtig <b id="mxAlmost">0</b></li>
+            <li><i class="dot wrong"></i> Falsch <b id="mxWrong">0</b></li>
+          </ul>
+          <p class="muted small" id="mxLast"></p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Lernen (Karten) -->
+    <section id="view-learn" class="view">
+      <div id="cardsBox">
+        <div class="learn-head">
+          <span class="muted small" id="sessionInfo"></span>
+          <label class="switch">
+            <input type="checkbox" id="genderToggle">
+            <span class="slider"></span>
+            <span class="switch-label">Genus (le/la)</span>
+          </label>
+          <label class="switch" id="typeSwitch">
+            <input type="checkbox" id="typeToggle">
+            <span class="slider"></span>
+            <span class="switch-label">Tippen</span>
+          </label>
+        </div>
+        <div id="flashcard" class="flashcard" tabindex="0">
+          <div class="tag" id="cardType"></div>
+          <div class="card-flag" id="cardFlag"></div>
+          <div class="front" id="cardFront"></div>
+          <div class="hint muted small" id="revealHint">Tippen oder Leertaste zum Aufdecken</div>
+          <div class="back hidden" id="cardBack"></div>
+          <div class="extra hidden" id="cardExtra"></div>
+          <form id="typeForm" class="type-form hidden" autocomplete="off">
+            <input type="text" id="typeInput" class="answer" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Auf Französisch eintippen …" lang="fr">
+            <div class="accent-row" id="accentRow"></div>
+            <button class="btn primary wide" type="submit">Prüfen (Enter)</button>
+          </form>
+          <div class="feedback hidden" id="typeFeedback"></div>
+        </div>
+        <div class="rate hidden" id="rateBar">
+          <button class="btn again" data-rate="again"><span>Gar nicht</span><small id="ivAgain"></small></button>
+          <button class="btn hard" data-rate="hard"><span>Nicht ganz</span><small id="ivHard"></small></button>
+          <button class="btn good" data-rate="good"><span>Wusste ich</span><small id="ivGood"></small></button>
+          <button class="btn easy" data-rate="easy"><span>Sehr leicht</span><small id="ivEasy"></small></button>
+        </div>
+        <details class="conj hidden" id="conjBox">
+          <summary>Konjugation anzeigen</summary>
+          <div id="conjContent"></div>
+        </details>
+        <details class="conj hidden" id="formsBox">
+          <summary>Formen anzeigen</summary>
+          <div id="formsContent"></div>
+        </details>
+        <div class="card-panel center hidden" id="doneBox">
+          <div class="big">🎉</div>
+          <h2>Für heute geschafft!</h2>
+          <p class="muted">Alle fälligen Karten sind wiederholt.</p>
+          <button class="btn wide" id="moreNewBtn">10 weitere neue Karten lernen</button>
+          <button class="btn primary wide" id="backOverviewBtn">Zur Übersicht</button>
+        </div>
+      </div>
+
+      <!-- Lernen (Mixed) -->
+      <div id="mixedBox" class="hidden">
+        <div class="learn-head">
+          <span class="muted small" id="mxInfo"></span>
+          <span class="small"><b class="ok" id="mxSessRight">0</b> richtig · <b class="bad" id="mxSessWrong">0</b> falsch</span>
+        </div>
+        <div class="flashcard mixed" id="mxCard">
+          <div class="tag" id="mxType"></div>
+          <div class="muted small" id="mxTask"></div>
+          <div class="front" id="mxPrompt"></div>
+          <div class="muted small" id="mxSub"></div>
+
+          <div id="mxIdentify" class="hidden">
+            <div class="choice-row" id="mxGender">
+              <button class="btn choice" data-g="m">maskulin</button>
+              <button class="btn choice" data-g="f">feminin</button>
+            </div>
+            <div class="choice-row" id="mxNumber">
+              <button class="btn choice" data-n="sg">Singular</button>
+              <button class="btn choice" data-n="pl">Plural</button>
+            </div>
+          </div>
+          <form id="mxBuild" class="hidden" autocomplete="off">
+            <input type="text" id="mxInput" class="answer" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Französische Form eingeben …">
+            <button class="btn primary wide" type="submit">Prüfen</button>
+          </form>
+          <div class="feedback hidden" id="mxFeedback"></div>
+        </div>
+        <div class="mx-table hidden" id="mxTable"></div>
+        <button class="btn primary wide hidden" id="mxNext">Weiter (Enter)</button>
+        <div class="card-panel center hidden" id="mxDone">
+          <div class="big">✅</div>
+          <h2>Training beendet</h2>
+          <p id="mxSummary"></p>
+          <button class="btn wide" id="mxAgain">Noch eine Runde</button>
+          <button class="btn primary wide" id="mxBack">Zur Übersicht</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Wortliste -->
+    <section id="view-list" class="view">
+      <div class="list-head">
+        <input type="search" id="searchInput" class="search" placeholder="Suchen (Deutsch oder Französisch) …">
+        <button class="btn primary" id="addWordBtn">＋ Eigenes Wort</button>
+      </div>
+      <form class="card-panel hidden" id="addWordForm" autocomplete="off">
+        <h2>Eigenes Wort hinzufügen</h2>
+        <label class="field">Französisch<input type="text" id="awFr" class="answer" required lang="fr" autocapitalize="off" placeholder="z. B. la comptabilité"></label>
+        <label class="field">Deutsch<input type="text" id="awDe" class="answer" required placeholder="z. B. die Buchhaltung"></label>
+        <div class="field-row">
+          <label class="field">Wortart
+            <select id="awType" class="answer">
+              <option value="noun">Nomen</option><option value="verb">Verb</option><option value="adj">Adjektiv</option>
+              <option value="adverb">Adverb</option><option value="expr">Ausdruck</option><option value="prep">Präposition</option>
+              <option value="conj">Konjunktion</option><option value="pron">Pronomen</option><option value="num">Zahl</option>
+            </select>
+          </label>
+          <label class="field" id="awGenderField">Genus
+            <select id="awGender" class="answer"><option value="m">maskulin (le)</option><option value="f">feminin (la)</option></select>
+          </label>
+        </div>
+        <label class="field">Beispielsatz Französisch (optional)<input type="text" id="awExFr" class="answer" lang="fr"></label>
+        <label class="field">Beispielsatz Deutsch (optional)<input type="text" id="awExDe" class="answer"></label>
+        <p class="muted small">Bei Nomen genügt das Wort ohne Artikel. Eigene Wörter kommen als Erstes dran, wenn du neue Karten lernst.</p>
+        <div class="field-row">
+          <button class="btn" type="button" id="awCancel">Abbrechen</button>
+          <button class="btn primary" type="submit">Speichern</button>
+        </div>
+      </form>
+      <p class="muted small" id="listInfo"></p>
+      <ul class="wordlist" id="wordList"></ul>
+    </section>
+
+    <!-- Einstellungen -->
+    <section id="view-settings" class="view">
+      <div class="card-panel">
+        <h2>Lernen</h2>
+        <label class="row">Neue Karten pro Tag
+          <input type="number" id="newPerDay" min="0" max="200" step="1">
+        </label>
+        <label class="row">Gelernt nach … richtigen Antworten in Folge
+          <input type="number" id="learnedStreak" min="1" max="10" step="1">
+        </label>
+        <label class="row">Tagesziel (Karten pro Tag)
+          <input type="number" id="dailyGoal" min="5" max="500" step="5">
+        </label>
+        <label class="row">Antwort eintippen (Deutsch → Französisch)
+          <span class="switch"><input type="checkbox" id="typeSetting"><span class="slider"></span></span>
+        </label>
+      </div>
+      <div class="card-panel">
+        <h2>Aussprache</h2>
+        <label class="row">Französisch automatisch vorlesen
+          <span class="switch"><input type="checkbox" id="autoSpeak"><span class="slider"></span></span>
+        </label>
+        <label class="row">Sprechtempo
+          <select id="speechRate"><option value="0.7">langsam</option><option value="0.9">normal</option><option value="1.1">schnell</option></select>
+        </label>
+        <button class="btn wide" id="testSpeak">🔊 Testen: « Bonjour, je m’appelle Paul. »</button>
+        <p class="muted small" id="voiceInfo"></p>
+      </div>
+      <div class="card-panel">
+        <h2>Auf dem Handy nutzen</h2>
+        <p class="muted small" id="installInfo"></p>
+      </div>
+      <div class="card-panel">
+        <h2>Sicherung</h2>
+        <p class="muted small">Der Fortschritt liegt nur in diesem Browser. Exportiere ihn als Datei, um ihn zu sichern oder auf ein anderes Gerät zu übertragen (z. B. per Mail, AirDrop oder Cloud). Beim Import werden beide Stände zusammengeführt: Pro Karte gilt der zuletzt gelernte Stand, eigene Wörter und Lerntage kommen dazu.</p>
+        <p class="muted small" id="lastBackup"></p>
+        <button class="btn wide" id="exportBtn">Fortschritt exportieren (Datei)</button>
+        <button class="btn wide" id="copyBtn">Fortschritt in Zwischenablage kopieren</button>
+        <label class="btn wide file-btn">Fortschritt importieren
+          <input type="file" id="importInput" accept="application/json,.json">
+        </label>
+        <button class="btn danger wide" id="resetBtn">Fortschritt zurücksetzen</button>
+      </div>
+      <p class="muted small center" id="versionInfo"></p>
+    </section>
+  </main>
+
+  <div class="toast hidden" id="toast"></div>
+
+  <!-- Vokabeldaten getrennt vom App-Code -->
+  <script src="words.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
