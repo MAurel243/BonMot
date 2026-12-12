@@ -685,7 +685,7 @@
     $("#cLearned").textContent = s.learned;
     $("#cLearning").textContent = s.learning;
     $("#cNew").textContent = s.fresh;
-    $("#dirLabel").textContent = "· beide Richtungen";
+    $("#dirLabel").textContent = "";
     document.querySelectorAll(".streakN").forEach((e) => (e.textContent = state.settings.learnedStreak));
     setBar($("#progressBar"), s);
     const next = newPool(dir)[0];
