@@ -371,3 +371,13 @@ select { font: inherit; padding: 6px 8px; border-radius: 8px; border: 2px solid 
 .list-filter .btn.active { background: var(--primary); color: var(--primary-ink); border-color: var(--primary); }
 #undoBtn { margin: 0; }
 .forms-table .speak, .tense .speak { font-size: 0.85rem; padding: 0 2px; opacity: 0.8; }
+
+/* ---------- Wortwahl im Satz */
+.extra-row .span2 { grid-column: 1 / -1; }
+.word-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px; }
+.word-choices .choice { font-size: 1.05rem; padding: 14px 10px; display: flex; flex-direction: row; justify-content: center; align-items: baseline; gap: 6px; }
+.word-choices .choice .key { font-size: 0.7rem; color: inherit; opacity: 0.6; margin-right: 4px; }
+.linkish { background: none; border: 0; color: var(--primary); cursor: pointer; margin-top: 12px; font: inherit; font-size: 0.9rem; }
+.choice-meanings { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 6px; }
+.choice-meanings li { padding: 6px 10px; border-radius: 8px; background: var(--bg); }
+.choice-meanings li.ok { outline: 2px solid var(--good, #2e9e6a); }

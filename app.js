@@ -39,7 +39,7 @@
     cards: {}, // id -> Kartenzustand (ein gemeinsamer Fortschritt für beide Lernrichtungen)
     daily: {}, // "YYYY-MM-DD" -> Anzahl neu eingeführter Karten
     mixed: { right: 0, almost: 0, wrong: 0, last: null }, // Formen-Training, unabhängig von den Karten
-    train: { conj: { right: 0, almost: 0, wrong: 0, last: null }, cloze: { right: 0, almost: 0, wrong: 0, last: null } },
+    train: { conj: { right: 0, almost: 0, wrong: 0, last: null }, cloze: { right: 0, almost: 0, wrong: 0, last: null }, choice: { right: 0, almost: 0, wrong: 0, last: null } },
     history: {}, // "YYYY-MM-DD" -> Anzahl bewerteter Karten/Aufgaben (für Serie, Tagesziel, Kalender)
     custom: [], // eigene Wörter
     favs: {}, // id -> true (Favoriten)
@@ -77,7 +77,7 @@
       cards: flattenCards(raw.cards),
       daily: flattenDaily(raw.daily),
       mixed: { ...d.mixed, ...raw.mixed },
-      train: { conj: { ...d.train.conj, ...(raw.train || {}).conj }, cloze: { ...d.train.cloze, ...(raw.train || {}).cloze } },
+      train: { conj: { ...d.train.conj, ...(raw.train || {}).conj }, cloze: { ...d.train.cloze, ...(raw.train || {}).cloze }, choice: { ...d.train.choice, ...(raw.train || {}).choice } },
       history: { ...(raw.history || {}) },
       custom: Array.isArray(raw.custom) ? raw.custom : [],
       favs: raw.favs && typeof raw.favs === "object" ? { ...raw.favs } : {},
@@ -918,11 +918,12 @@
   function mixedPool(t = trainType()) {
     if (t === "conj") return WORDS.filter((w) => w.conj && knownOnce(w.id) && conjItems(w).length);
     if (t === "cloze") return WORDS.filter((w) => knownOnce(w.id) && clozeMatch(w));
+    if (t === "choice") return WORDS.filter((w) => knownOnce(w.id) && choiceOptions(w).length >= 2);
     return WORDS.filter((w) => hasForms(w) && knownOnce(w.id));
   }
 
   function renderExtraPanel() {
-    for (const [t, id] of [["forms", "#trainInfoForms"], ["conj", "#trainInfoConj"]]) {
+    for (const [t, id] of [["forms", "#trainInfoForms"], ["conj", "#trainInfoConj"], ["choice", "#trainInfoChoice"]]) {
       const n = mixedPool(t).length;
       const m = trainStats(t);
       const total = m.right + m.almost + m.wrong;
@@ -1053,6 +1054,104 @@
     };
   }
 
+  // ---------- Wortwahl im Satz: Lücke + ähnliche Wörter zur Auswahl
+  // Klassische Verwechslungen (ähnliche Bedeutung), zusätzlich zu Wörtern aus demselben Thema
+  const CONFUSE = [
+    "v:savoir v:connaître", "n:an n:année", "n:jour n:journée", "n:soir n:soirée",
+    "v:apporter v:amener v:emmener", "v:regarder v:voir", "v:entendre v:écouter", "v:partir v:quitter v:sortir",
+    "v:demander v:poser", "v:rendre v:rentrer v:retourner v:revenir", "v:dire v:parler v:raconter",
+    "v:penser v:croire v:trouver", "v:habiter v:vivre", "v:mettre v:poser v:porter", "n:temps n:fois n:heure n:moment",
+    "o:très o:beaucoup o:trop", "n:magasin n:boutique", "o:toujours o:souvent o:encore o:déjà",
+  ].map((g) => g.split(" "));
+  const confuseOf = (id) => CONFUSE.filter((g) => g.includes(id)).flat().filter((x) => x !== id && byId.has(x));
+  const baseFr = (w) => w.fr.replace(/\s*\(.*?\)/g, "").split(/\s*\/\s*/)[0].trim();
+  const lc = (x) => x.toLowerCase();
+  const noRefl = (v) => v.replace(/^(me |te |se |nous |vous |m'|t'|s')/, "");
+  // Wie ist das Wort im Satz gebeugt? -> gleiche Form beim Ablenkwort bilden
+  function formSlot(w, text, before) {
+    const t = lc(text);
+    const sent = lc(w.ex[0]);
+    const b = baseFr(w);
+    if (lc(b) === t) return { kind: "base", refl: true };
+    if (lc(noRefl(b)) === t) return { kind: "base", refl: false };
+    const cells = (w.forms || []).filter((c) => lc(c.form) === t);
+    if (cells.length) {
+      const fem = /\b(elle|elles|une|la|cette|ma|ta|sa|mère|femme|fille|sœur)\b/i.test(before);
+      const cell = cells.find((c) => c.g === (fem ? "f" : "m")) || cells[0];
+      return { kind: "cell", g: cell.g, n: cell.n };
+    }
+    const hits = [];
+    if (w.conj) for (const tn of w.conj.tenses) for (let i = 0; i < tn.forms.length; i++) {
+      expandForm(tn.forms[i]).forEach((x, j) => {
+        if (lc(noRefl(stripSubject(x))) === t) hits.push({ kind: "conj", tense: tn.name, idx: i, j, full: sent.includes(lc(x)) });
+      });
+    }
+    return hits.find((h) => h.full) || hits[0] || null;
+  }
+  function inflectLike(d, slot) {
+    if (slot.kind === "base") return slot.refl ? baseFr(d) : noRefl(baseFr(d));
+    if (slot.kind === "cell") {
+      if (!d.forms) return d.type === "adverb" ? baseFr(d) : null;
+      const c = d.forms.find((x) => x.g === slot.g && x.n === slot.n && !x.variant) || d.forms.find((x) => x.n === slot.n && !x.variant);
+      return c ? c.form : null;
+    }
+    if (!d.conj) return null;
+    const tn = d.conj.tenses.find((x) => x.name === slot.tense);
+    const f = tn && tn.forms[slot.idx];
+    if (!f || f.startsWith("–")) return null;
+    const vars = expandForm(f);
+    return noRefl(stripSubject(vars[slot.j] || vars[0]));
+  }
+  const choiceCache = new Map();
+  function choiceOptions(w) {
+    if (choiceCache.has(w.id)) return choiceCache.get(w.id);
+    let out = [];
+    const m = clozeMatch(w);
+    const slot = m && formSlot(w, m.text, w.ex[0].slice(0, m.start));
+    const words = (x) => x.trim().split(/\s+/).length;
+    if (slot) {
+      const theme = themeOf(w);
+      const curated = confuseOf(w.id).map((id) => byId.get(id));
+      let same = WORDS.filter((d) => d.id !== w.id && d.type === w.type && themeOf(d) === theme && !d.custom);
+      if (w.type === "noun") {
+        const sg = same.filter((d) => d.gender === w.gender);
+        if (sg.length >= 3) same = sg;
+      }
+      const seen = new Set([lc(m.text)]);
+      for (const d of [...curated, ...same]) {
+        const f = inflectLike(d, slot);
+        if (!f || /…|\s{2}/.test(f) || seen.has(lc(f))) continue;
+        if (w.type === "verb" && words(f) !== words(m.text)) continue;
+        seen.add(lc(f));
+        out.push({ w: d, form: f, curated: curated.includes(d) });
+      }
+    }
+    choiceCache.set(w.id, out);
+    return out;
+  }
+  function makeChoiceTask(w) {
+    const m = clozeMatch(w);
+    const s = w.ex[0];
+    const all = choiceOptions(w);
+    const cur = all.filter((o) => o.curated);
+    const pick = [...cur, ...shuffle(all.filter((o) => !o.curated))].slice(0, 3);
+    const cap = m.start === 0 || /[.!?]\s*$/.test(s.slice(0, m.start));
+    const fix = (x) => (cap ? x.charAt(0).toUpperCase() + x.slice(1) : x);
+    const opts = shuffle([{ w, form: m.text, ok: true }, ...pick.map((o) => ({ ...o, form: fix(o.form), ok: false }))]);
+    return { type: "choice", w, before: s.slice(0, m.start), after: s.slice(m.start + m.text.length), shown: m.text, opts, isNoun: false };
+  }
+  function checkChoice(i) {
+    const t = mx.tasks[mx.i];
+    if (mx.answered || !t.opts[i]) return;
+    const ok = t.opts[i].ok;
+    document.querySelectorAll("#mxChoices .choice").forEach((b, k) => {
+      b.disabled = true;
+      if (t.opts[k].ok) b.classList.add("right");
+      else if (k === i) b.classList.add("wrong");
+    });
+    finishTask(ok ? "right" : "wrong", ok ? `✓ Richtig: <b>${esc(t.shown)}</b>` : `✗ Richtig wäre: <b>${esc(t.shown)}</b>`);
+  }
+
   // Bewertung für Konjugation und Lückentext (gleiche Regeln wie beim Formen bilden)
   function gradeAnswer(t, raw) {
     const typed = normalize(raw.replace(/[.!?]/g, ""));
@@ -1077,7 +1176,7 @@
     }
     const tasks = [];
     const type = trainType();
-    const make = type === "conj" ? makeConjTask : type === "cloze" ? makeClozeTask : makeTask;
+    const make = type === "conj" ? makeConjTask : type === "cloze" ? makeClozeTask : type === "choice" ? makeChoiceTask : makeTask;
     for (let i = 0; i < MIXED_ROUND; i++) tasks.push(make(pool[i % pool.length]));
     mx = { type, tasks, i: 0, right: 0, wrong: 0, almost: 0, sel: {}, answered: false, done: false };
     showView("learn", true);
@@ -1106,7 +1205,8 @@
     $("#mxInfo").textContent = `Aufgabe ${mx.i + 1}/${mx.tasks.length} · ${themeOf(w)}`;
     $("#mxType").textContent = TYPE_LABEL[w.type];
     $("#mxIdentify").classList.toggle("hidden", t.type !== "identify");
-    $("#mxBuild").classList.toggle("hidden", t.type === "identify");
+    $("#mxBuild").classList.toggle("hidden", t.type === "identify" || t.type === "choice");
+    $("#mxChoice").classList.toggle("hidden", t.type !== "choice");
     $("#mxInput").placeholder = t.type === "cloze" ? "Fehlendes Wort eintippen …" : t.type === "conj" ? "Verbform eintippen …" : "Französische Form eingeben …";
     if (!mx.answered) {
       $("#mxFeedback").classList.add("hidden");
@@ -1117,7 +1217,14 @@
         b.disabled = false;
       });
     }
-    if (t.type === "conj" || t.type === "cloze") {
+    if (t.type === "choice") {
+      $("#mxTask").textContent = "Wortwahl: Welches Wort passt in den Satz?";
+      $("#mxPrompt").innerHTML = `<span class="cloze">${esc(t.before)}<span class="gap">______</span>${esc(t.after)}</span>`;
+      if (!mx.answered) {
+        $("#mxSub").innerHTML = `${FLAG.de} ${esc(t.w.ex[1])}`;
+        $("#mxChoices").innerHTML = t.opts.map((o, i) => `<button class="btn choice" data-i="${i}"><span class="key">${i + 1}</span> ${esc(o.form)}</button>`).join("");
+      }
+    } else if (t.type === "conj" || t.type === "cloze") {
       if (t.type === "conj") {
         $("#mxTask").textContent = `Konjugieren · ${t.tense}`;
         $("#mxPrompt").innerHTML = `${FLAG.fr} <span class="word">${esc(t.person)} …</span>`;
@@ -1169,6 +1276,9 @@
       const tense = t.w.conj.tenses.find((x) => x.name === t.tense);
       body = `<div class="tense"><h4>${esc(t.tense)}</h4><ul>${tense.forms.map((f, i) => `<li class="${i === t.idx ? "hl" : ""}">${esc(f)}</li>`).join("")}</ul></div>`
         + `<p class="muted small">Hilfsverb: <b>${esc(t.w.conj.aux)}</b> · Partizip: <b>${esc(t.w.conj.pp)}</b></p>`;
+    } else if (t.type === "choice") {
+      body = `<p class="cloze-full">${esc(t.before)}<mark>${esc(t.shown)}</mark>${esc(t.after)} ${speakBtn(t.w.ex[0])}</p><p class="muted small">${esc(t.w.ex[1])}</p>`
+        + `<ul class="choice-meanings">${t.opts.map((o) => `<li class="${o.ok ? "ok" : ""}"><b>${esc(o.form)}</b> ${speakBtn(o.form)} <span class="muted">${o.form.toLowerCase() === baseFr(o.w).toLowerCase() ? "" : `(${esc(o.w.fr)}) `}= ${esc(o.w.de)}</span></li>`).join("")}</ul>`;
     } else if (t.type === "cloze") {
       body = `<p class="cloze-full">${esc(t.before)}<mark>${esc(t.shown)}</mark>${esc(t.after)} ${speakBtn(t.w.ex[0])}</p><p class="muted small">${esc(t.w.ex[1])}</p>`;
     } else body = formsHTML(t.w, highlight);
@@ -1354,6 +1464,11 @@
   $("#mxBack").addEventListener("click", endTraining);
   $("#mxNext").addEventListener("click", nextMixed);
   $("#mxBuild").addEventListener("submit", checkBuild);
+  $("#mxChoices").addEventListener("click", (e) => {
+    const b = e.target.closest(".choice");
+    if (b) checkChoice(+b.dataset.i);
+  });
+
   $("#mxIdentify").addEventListener("click", (e) => {
     const b = e.target.closest(".choice");
     if (!b || mx.answered) return;
@@ -1385,6 +1500,10 @@
   document.addEventListener("keydown", (e) => {
     if (currentView !== "learn") return;
     if (state.settings.mode === "mixed") {
+      if (mx && !mx.answered && mx.tasks[mx.i] && mx.tasks[mx.i].type === "choice" && /^[1-4]$/.test(e.key)) {
+        checkChoice(+e.key - 1);
+        return;
+      }
       if (e.key === "Enter" && mx && mx.answered && !e.target.matches("input:not([disabled])")) {
         e.preventDefault();
         nextMixed();
@@ -1586,7 +1705,7 @@
     for (const c of data.custom || []) if (!ids.has(c.id)) state.custom.push(c);
     const tot = (m) => (m ? m.right + m.almost + m.wrong : 0);
     if (tot(data.mixed) > tot(state.mixed)) state.mixed = { ...state.mixed, ...data.mixed };
-    for (const k of ["conj", "cloze"]) {
+    for (const k of ["conj", "cloze", "choice"]) {
       const theirs = (data.train || {})[k];
       if (tot(theirs) > tot(state.train[k])) state.train[k] = { ...state.train[k], ...theirs };
     }
@@ -1598,7 +1717,7 @@
   }
 
   // Für automatische Tests
-  window.__vocab = { makeConjTask, makeClozeTask, gradeAnswer, clozeMatch, problemWords, expandForm, schedule, fmtInterval, gradeBuild, makeTask, gradeTyped, sayText, streakInfo, mergeState, byId };
+  window.__vocab = { choiceOptions, makeChoiceTask, makeConjTask, makeClozeTask, gradeAnswer, clozeMatch, problemWords, expandForm, schedule, fmtInterval, gradeBuild, makeTask, gradeTyped, sayText, streakInfo, mergeState, byId };
 
   // ------------------------------------------------------------ Start
   renderChrome();

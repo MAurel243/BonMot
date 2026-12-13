@@ -27,6 +27,7 @@ Lokale Web-App zum Lernen der rund 1200 wichtigsten französischen Wörter mit S
 - Extra-Training in der Übersicht (ändert keine Intervalle, je eigene Statistik):
   - Formen: Genus/Numerus bestimmen, Formen bilden
   - Konjugation: Zeit + Person vorgegeben, Verbform eintippen (mit oder ohne Pronomen)
+- Wortwahl im Satz (Extra-Training): Beispielsatz mit Lücke und 4 ähnlichen Wörtern zur Auswahl (gleiches Thema und gleiche Wortart, passend gebeugt, plus typische Verwechslungen wie savoir/connaître, an/année, regarder/voir); danach Bedeutung aller Optionen
 - Problemwörter in der Übersicht (oft „Gar nicht“/„Nicht ganz“) mit Extra-Runde, die keine Intervalle ändert
 
 Warum `words.js` statt `words.json`? Browser blockieren `fetch()` auf lokale Dateien (file://). Eine Skriptdatei mit den Daten lädt dagegen überall.
