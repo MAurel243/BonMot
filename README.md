@@ -21,7 +21,9 @@ Lokale Web-App zum Lernen der rund 1200 wichtigsten französischen Wörter mit S
 - Lernmethoden (DE → FR, Auswahl in der Übersicht): Karteikarte, Lückentext oder Gemischt (zufällig je Karte). Alle zählen voll für die Wiederholungs-Intervalle; beim Lückentext schlägt die App die Bewertung vor (Enter übernimmt). Beim Lückentext zeigen neue Wörter den Anfangsbuchstaben als Hilfe, bei „Gemischt“ kommen sie zuerst als Karteikarte
 - Tagesziel und Kalender der letzten 18 Wochen in der Übersicht
 - Eigene Wörter im Tab „Wörter“ hinzufügen (werden als Erstes gelernt, können wieder gelöscht werden)
-- Konjugationstabellen (Verben) und Formentabellen (Nomen, Adjektive, Begleiter)
+- Konjugationstabellen (Verben) und Formentabellen (Nomen, Adjektive, Begleiter), jede Form einzeln anhörbar (🔊)
+- Zurück-Taste beim Lernen: nimmt die letzte Bewertung zurück, falls man sich verklickt hat (Taste Z)
+- Favoriten: Stern ☆ auf der Karte (Taste F) und in der Wortliste, Filter „Nur Favoriten“ und Übungsrunde in der Übersicht (ändert keine Intervalle)
 - Extra-Training in der Übersicht (ändert keine Intervalle, je eigene Statistik):
   - Formen: Genus/Numerus bestimmen, Formen bilden
   - Konjugation: Zeit + Person vorgegeben, Verbform eintippen (mit oder ohne Pronomen)
@@ -36,7 +38,7 @@ Warum `words.js` statt `words.json`? Browser blockieren `fetch()` auf lokale Dat
 - **Gar nicht:** Karte kommt in derselben Sitzung nach 3 Karten wieder, Faktor sinkt
 - **Gelernt:** 3× hintereinander „Wusste ich“ (einstellbar)
 - 20 neue Karten pro Tag (einstellbar)
-- Tastatur: Leertaste = aufdecken, 1–4 = bewerten
+- Tastatur: Leertaste = aufdecken, 1–4 = bewerten, Z = zurück, F = Favorit
 
 Der Fortschritt liegt in `localStorage` des Browsers. Unter „Einstellungen“ lässt er sich als Datei exportieren und importieren. Beim Import werden beide Stände zusammengeführt (pro Karte gilt der zuletzt gelernte Stand), so kann man zwischen Laptop und Handy wechseln.
 

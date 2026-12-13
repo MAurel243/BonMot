@@ -42,6 +42,7 @@
     train: { conj: { right: 0, almost: 0, wrong: 0, last: null }, cloze: { right: 0, almost: 0, wrong: 0, last: null } },
     history: {}, // "YYYY-MM-DD" -> Anzahl bewerteter Karten/Aufgaben (für Serie, Tagesziel, Kalender)
     custom: [], // eigene Wörter
+    favs: {}, // id -> true (Favoriten)
     lastBackup: null,
   });
 
@@ -79,6 +80,7 @@
       train: { conj: { ...d.train.conj, ...(raw.train || {}).conj }, cloze: { ...d.train.cloze, ...(raw.train || {}).cloze } },
       history: { ...(raw.history || {}) },
       custom: Array.isArray(raw.custom) ? raw.custom : [],
+      favs: raw.favs && typeof raw.favs === "object" ? { ...raw.favs } : {},
       lastBackup: raw.lastBackup || null,
     };
   }
@@ -301,16 +303,17 @@
     return WORDS.filter((w) => problemScore(cards[w.id]) >= 2)
       .sort((a, b) => problemScore(cards[b.id]) - problemScore(cards[a.id]));
   }
-  function startPractice() {
-    const ids = problemWords().slice(0, 30).map((w) => w.id);
+  const favWords = () => WORDS.filter((w) => state.favs[w.id]);
+  function startPractice(kind = "problems") {
+    const ids = (kind === "favs" ? favWords() : problemWords().slice(0, 30)).map((w) => w.id);
     if (!ids.length) return;
-    session = { queue: shuffle(ids), current: null, revealed: false, reviewed: 0, practice: true };
+    session = { queue: shuffle(ids), current: null, revealed: false, reviewed: 0, practice: kind, undo: [] };
     showView("learn", true);
     nextCard();
   }
 
   function startSession(extraNew = 0) {
-    session = { queue: buildQueue(extraNew), current: null, revealed: false, reviewed: 0 };
+    session = { queue: buildQueue(extraNew), current: null, revealed: false, reviewed: 0, undo: [] };
     showView("learn", true);
     nextCard();
   }
@@ -349,6 +352,12 @@
     if (!session || !session.revealed || session.current == null) return;
     const dir = state.settings.dir;
     const id = session.current;
+    const k0 = todayKey();
+    session.undo.push({
+      id, card: state.cards[id] ? { ...state.cards[id] } : null, daily: state.daily[k0], hist: state.history[k0], day: k0,
+      queue: [...session.queue], reviewed: session.reviewed, cm: session.cm, clozeTask: session.clozeTask,
+    });
+    if (session.undo.length > 30) session.undo.shift();
     if (session.practice) {
       // Extra-Runde: ändert keine Intervalle
       countActivity();
@@ -371,6 +380,36 @@
     if (rating === "again") session.queue.splice(Math.min(AGAIN_GAP, session.queue.length), 0, id);
     else if (next.interval === 0) session.queue.push(id); // "Nicht ganz" in der Lernphase: später nochmal
     nextCard();
+  }
+
+  // Zurück: letzte Bewertung zurücknehmen, Karte erscheint wieder verdeckt
+  function undo() {
+    if (!session || !session.undo || !session.undo.length) return;
+    const u = session.undo.pop();
+    if (!session.practice) {
+      if (u.card) state.cards[u.id] = u.card;
+      else delete state.cards[u.id];
+      if (u.daily === undefined) delete state.daily[u.day];
+      else state.daily[u.day] = u.daily;
+    }
+    if (u.hist === undefined) delete state.history[u.day];
+    else state.history[u.day] = u.hist;
+    save();
+    session.queue = u.queue;
+    session.reviewed = u.reviewed;
+    session.current = u.id;
+    session.revealed = false;
+    session.typed = null;
+    session.cm = u.cm;
+    session.clozeTask = u.clozeTask;
+    renderCard();
+    toast("Bewertung zurückgenommen");
+  }
+  function toggleFav(id) {
+    if (state.favs[id]) delete state.favs[id];
+    else state.favs[id] = true;
+    save();
+    return !!state.favs[id];
   }
 
   // ------------------------------------------------------------ Darstellung: Bausteine
@@ -470,11 +509,13 @@
     return h;
   }
 
+  // "il/elle est allé(e)" -> "il est allé"; "(tu) va" -> "va"
+  const conjSay = (f) => f.replace(/^\((tu|nous|vous)\)\s*/, "").replace(/\b(ils?)\/elles?\b/, "$1").replace(/\((e|s)\)/g, "");
   function conjHTML(w) {
     const c = w.conj;
     const head = `<p class="muted small">Hilfsverb: <b>${esc(c.aux)}</b> · Partizip: <b>${esc(c.pp)}</b></p>`;
     const tables = c.tenses
-      .map((t) => `<div class="tense"><h4>${esc(t.name)}</h4><ul>${t.forms.map((f) => `<li>${esc(f)}</li>`).join("")}</ul></div>`)
+      .map((t) => `<div class="tense"><h4>${esc(t.name)}</h4><ul>${t.forms.map((f) => `<li>${esc(f)}${f.startsWith("–") ? "" : ` ${speakBtn(conjSay(f))}`}</li>`).join("")}</ul></div>`)
       .join("");
     return head + `<div class="tenses">${tables}</div>`;
   }
@@ -493,7 +534,7 @@
       rows += `<tr><th scope="row">${G[g]}</th>`;
       for (const n of ns) {
         const c = cell(w, g, n);
-        rows += `<td class="${hl(g, n) ? "hl" : ""}">${c ? esc(txt(c)) : "–"}</td>`;
+        rows += `<td class="${hl(g, n) ? "hl" : ""}">${c ? `${esc(txt(c))} ${speakBtn(txt(c))}` : "–"}</td>`;
       }
       rows += "</tr>";
     }
@@ -520,6 +561,7 @@
   // ------------------------------------------------------------ Karte rendern
   function renderCard() {
     const has = session && session.current != null;
+    $("#undoBtn").classList.toggle("hidden", !(session && session.undo && session.undo.length));
     $("#flashcard").classList.toggle("hidden", !has);
     $("#doneBox").classList.toggle("hidden", has);
     $("#rateBar").classList.add("hidden");
@@ -527,7 +569,7 @@
     $("#formsBox").classList.add("hidden");
     if (!has) {
       $("#sessionInfo").textContent = session && session.reviewed ? `${session.reviewed} Karten wiederholt` : "";
-      $("#doneBox h2").textContent = session && session.practice ? "Extra-Runde geschafft!" : "Für heute geschafft!";
+      $("#doneBox h2").textContent = session && session.practice ? (session.practice === "favs" ? "Favoriten geübt!" : "Extra-Runde geschafft!") : "Für heute geschafft!";
       $("#doneBox p").textContent = session && session.practice ? "Die Wiederholungs-Intervalle bleiben unverändert." : "Alle fälligen Karten sind wiederholt.";
       $("#moreNewBtn").classList.toggle("hidden", newPool(state.settings.dir).length === 0 || !!(session && session.practice));
       return;
@@ -535,8 +577,10 @@
     const w = byId.get(session.current);
     const dir = state.settings.dir;
     const card = state.cards[w.id];
+    $("#favBtn").textContent = state.favs[w.id] ? "★" : "☆";
+    $("#favBtn").classList.toggle("on", !!state.favs[w.id]);
     $("#sessionInfo").textContent = session.practice
-      ? `Extra-Runde Problemwörter · ${session.queue.length + 1} übrig · ändert keine Intervalle`
+      ? `${session.practice === "favs" ? "Favoriten" : "Extra-Runde Problemwörter"} · ${session.queue.length + 1} übrig · ändert keine Intervalle`
       : `${session.queue.length + 1} übrig · ${card ? "Wiederholung" : "neu"} · ${themeOf(w)}`;
     $("#cardType").textContent = (TYPE_LABEL[w.type] || "") + (session.cm === "cloze" ? " · Lückentext" : session.cm === "type" ? " · Tippen" : "");
     const [fromLang, toLang] = dir === "de-fr" ? ["de", "fr"] : ["fr", "de"];
@@ -692,6 +736,7 @@
     $("#newSource").textContent = next ? `Neue Wörter nach Themen · aktuell: ${themeOf(next)}` : "Alle Wörter sind eingeführt";
     renderStreak();
     renderProblems();
+    renderFavPanel();
     renderExtraPanel();
     const m = state.settings.method || "card";
 
@@ -760,6 +805,16 @@
     $("#heatmap").innerHTML = `<div class="hm-months" style="--weeks:${WEEKS}">${mrow}</div><div class="hm-grid" style="--weeks:${WEEKS}">${html}</div>`;
   }
 
+  function renderFavPanel() {
+    const n = favWords().length;
+    $("#favLabel").textContent = n ? `· ${n}` : "";
+    $("#favInfo").textContent = n
+      ? "Deine markierten Wörter. Die Übungsrunde ändert keine Intervalle."
+      : "Noch keine. Tippe beim Lernen oder in der Wortliste auf den Stern ☆, um ein Wort zu merken.";
+    $("#favBtnPractice").classList.toggle("hidden", !n);
+    $("#favBtnPractice").textContent = `Favoriten üben (${n})`;
+  }
+
   function renderProblems() {
     const dir = state.settings.dir;
     const list = problemWords(dir);
@@ -777,10 +832,11 @@
 
   // ------------------------------------------------------------ Wortliste
   let listLimit = 60;
+  let favOnly = false;
   function renderList() {
     const q = $("#searchInput").value.trim().toLowerCase();
     const dir = state.settings.dir;
-    const ordered = [...WORDS.filter((w) => w.custom), ...WORDS.filter((w) => !w.custom)];
+    const ordered = [...WORDS.filter((w) => w.custom), ...WORDS.filter((w) => !w.custom)].filter((w) => !favOnly || state.favs[w.id]);
     const all = ordered.filter((w) => !q || w.fr.toLowerCase().includes(q) || w.de.toLowerCase().includes(q));
     const items = all.slice(0, listLimit);
     $("#listInfo").textContent = `${all.length} Wörter${all.length > items.length ? ` · ${items.length} angezeigt` : ""}`;
@@ -795,7 +851,8 @@
         : hasForms(w) ? `<details class="conj inline" data-kind="forms" data-id="${esc(w.id)}"><summary>Formen</summary></details>` : "";
       const ex = w.ex ? `<div class="wl-ex small">${esc(w.ex[0])} <span class="muted">– ${esc(w.ex[1])}</span></div>` : "";
       const del = w.custom ? `<button class="btn small-btn danger-text" data-del="${esc(w.id)}">Löschen</button>` : "";
-      return `${head}<li><i class="dot ${st}"></i><div class="wl-main"><div class="wl-fr">${frenchHTML(w)} ${speakBtn(sayText(w))}</div><div class="wl-de muted">${esc(w.de)}</div>${ex}${more}${del}</div><span class="tag">${esc(TYPE_LABEL[w.type] || "")}</span></li>`;
+      const star = `<button class="fav-btn small${state.favs[w.id] ? " on" : ""}" data-fav="${esc(w.id)}" aria-label="Favorit">${state.favs[w.id] ? "★" : "☆"}</button>`;
+      return `${head}<li><i class="dot ${st}"></i>${star}<div class="wl-main"><div class="wl-fr">${frenchHTML(w)} ${speakBtn(sayText(w))}</div><div class="wl-de muted">${esc(w.de)}</div>${ex}${more}${del}</div><span class="tag">${esc(TYPE_LABEL[w.type] || "")}</span></li>`;
     }).join("") + (all.length > items.length ? `<li class="more"><button class="btn wide" id="listMore">Mehr anzeigen</button></li>` : "");
   }
 
@@ -1231,7 +1288,7 @@
   $("#moreNewBtn").addEventListener("click", () => startSession(10));
   $("#backOverviewBtn").addEventListener("click", () => showView("overview"));
   $("#flashcard").addEventListener("click", (e) => {
-    if (e.target.closest(".speak, form, .feedback")) return;
+    if (e.target.closest(".speak, form, .feedback, .fav-btn")) return;
     if (typingActive() && !session?.revealed) return; // im Tippmodus über das Eingabefeld aufdecken
     reveal();
   });
@@ -1275,7 +1332,24 @@
     const b = e.target.closest("[data-train]");
     if (b && !b.disabled) startTraining(b.dataset.train);
   });
-  $("#problemBtn").addEventListener("click", startPractice);
+  $("#problemBtn").addEventListener("click", () => startPractice("problems"));
+  $("#favBtnPractice").addEventListener("click", () => startPractice("favs"));
+  $("#undoBtn").addEventListener("click", undo);
+  $("#favBtn").addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (!session || session.current == null) return;
+    const on = toggleFav(session.current);
+    renderCard();
+    toast(on ? "Zu Favoriten hinzugefügt" : "Aus Favoriten entfernt");
+  });
+  $("#favFilter").addEventListener("click", () => {
+    favOnly = !favOnly;
+    $("#favFilter").setAttribute("aria-pressed", String(favOnly));
+    $("#favFilter").classList.toggle("active", favOnly);
+    $("#favFilter").textContent = favOnly ? "★ Nur Favoriten" : "☆ Nur Favoriten";
+    listLimit = 60;
+    renderList();
+  });
   $("#mxAgain").addEventListener("click", startMixed);
   $("#mxBack").addEventListener("click", endTraining);
   $("#mxNext").addEventListener("click", nextMixed);
@@ -1318,6 +1392,16 @@
       return;
     }
     if (e.target.matches("input, textarea, select")) return;
+    if (e.key === "z" || e.key === "Z" || e.key === "Backspace") {
+      e.preventDefault();
+      undo();
+      return;
+    }
+    if ((e.key === "f" || e.key === "F") && session && session.current != null) {
+      toggleFav(session.current);
+      renderCard();
+      return;
+    }
     if (e.key === "Enter" && session && session.revealed && session.typed) {
       e.preventDefault();
       rate(session.typed.suggest);
@@ -1397,6 +1481,14 @@
     toast(`„${fr}“ hinzugefügt`);
   });
   $("#wordList").addEventListener("click", (e) => {
+    const f = e.target.closest("[data-fav]");
+    if (f) {
+      const on = toggleFav(f.dataset.fav);
+      f.textContent = on ? "★" : "☆";
+      f.classList.toggle("on", on);
+      if (favOnly && !on) renderList();
+      return;
+    }
     const b = e.target.closest("[data-del]");
     if (!b) return;
     if (!b.dataset.armed) {
@@ -1411,6 +1503,7 @@
     const id = b.dataset.del;
     state.custom = state.custom.filter((c) => c.id !== id);
     delete state.cards[id];
+    delete state.favs[id];
     save();
     syncCustom();
     renderList();
@@ -1468,10 +1561,11 @@
     }
     delete btn.dataset.armed;
     btn.textContent = "Fortschritt zurücksetzen";
-    const s = state.settings, own = state.custom;
+    const s = state.settings, own = state.custom, favs = state.favs;
     state = defaults();
     state.settings = s;
-    state.custom = own; // eigene Wörter bleiben erhalten
+    state.custom = own; // eigene Wörter und Favoriten bleiben erhalten
+    state.favs = favs;
     save();
     session = null;
     mx = null;
@@ -1487,6 +1581,7 @@
     }
     for (const [k, v] of Object.entries(flattenDaily(data.daily))) state.daily[k] = Math.max(state.daily[k] || 0, v);
     for (const [k, v] of Object.entries(data.history || {})) state.history[k] = Math.max(state.history[k] || 0, v);
+    Object.assign(state.favs, data.favs || {});
     const ids = new Set(state.custom.map((c) => c.id));
     for (const c of data.custom || []) if (!ids.has(c.id)) state.custom.push(c);
     const tot = (m) => (m ? m.right + m.almost + m.wrong : 0);

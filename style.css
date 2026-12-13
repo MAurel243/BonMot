@@ -361,3 +361,13 @@ select { font: inherit; padding: 6px 8px; border-radius: 8px; border: 2px solid 
 .cloze-word { font-weight: 400; margin-top: 4px; }
 .segmented.method button, .segmented.train-type button { display: flex; justify-content: center; align-items: center; text-align: center; }
 .hm-months, .hm-grid { max-width: 460px; }
+
+/* ---------- Favoriten, Zurück, Vorlesen in Tabellen */
+.fav-btn { border: 0; background: transparent; cursor: pointer; font-size: 1.5rem; line-height: 1; color: var(--muted); padding: 2px 6px; }
+.fav-btn.on { color: #e8a317; }
+.flashcard .fav-btn { position: absolute; top: 10px; right: 56px; }
+.wordlist .fav-btn.small { font-size: 1.15rem; padding: 0 2px; align-self: flex-start; }
+.list-filter { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.list-filter .btn.active { background: var(--primary); color: var(--primary-ink); border-color: var(--primary); }
+#undoBtn { margin: 0; }
+.forms-table .speak, .tense .speak { font-size: 0.85rem; padding: 0 2px; opacity: 0.8; }

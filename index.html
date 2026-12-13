@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#2b59c3">
   <title>BonMot – Französisch lernen</title>
   <meta name="claude:search" content="Ein Karteikarten-Vokabeltrainer für Französisch mit Spaced Repetition, ähnlich wie Anki, mit über 1000 Wörtern nach Themen sortiert. Man deckt Karten auf und bewertet sie mit vier Buttons, wählt die Lernrichtung Deutsch-Französisch oder umgekehrt, schlägt Konjugationen und Formentabellen nach und übt Genus und Numerus im Formen-Training. Schlichtes Design mit Fortschrittsbalken.">
-  <link rel="stylesheet" href="style.css?v=20261212-4">
+  <link rel="stylesheet" href="style.css?v=20261213-1">
   <link rel="manifest" href="manifest.webmanifest?v=2">
   <link rel="icon" href="icon.svg?v=2" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon-192.png?v=2">
@@ -76,6 +76,11 @@
           <ul class="problem-list" id="problemList"></ul>
           <button class="btn wide" id="problemBtn">Extra-Runde</button>
         </div>
+        <div class="card-panel" id="favPanel">
+          <h2>Favoriten <span class="muted small" id="favLabel"></span></h2>
+          <p class="muted small" id="favInfo"></p>
+          <button class="btn wide" id="favBtnPractice">Favoriten üben</button>
+        </div>
         <div class="card-panel" id="extraPanel">
           <h2>Extra-Training</h2>
           <p class="muted small">Formen und Konjugation üben mit Wörtern, die du schon mindestens einmal gewusst hast. Zählt fürs Tagesziel, ändert aber keine Intervalle.</p>
@@ -93,6 +98,7 @@
       <div id="cardsBox">
         <div class="learn-head">
           <span class="muted small" id="sessionInfo"></span>
+          <button class="btn small-btn hidden" id="undoBtn" title="Letzte Bewertung zurücknehmen (Taste Z)">↶ Zurück</button>
           <label class="switch">
             <input type="checkbox" id="genderToggle">
             <span class="slider"></span>
@@ -102,6 +108,7 @@
         <div id="flashcard" class="flashcard" tabindex="0">
           <div class="tag" id="cardType"></div>
           <div class="card-flag" id="cardFlag"></div>
+          <button type="button" class="fav-btn" id="favBtn" aria-label="Als Favorit markieren" title="Favorit (Taste F)">☆</button>
           <div class="front" id="cardFront"></div>
           <div class="hint muted small" id="revealHint">Tippen oder Leertaste zum Aufdecken</div>
           <div class="back hidden" id="cardBack"></div>
@@ -207,7 +214,10 @@
           <button class="btn primary" type="submit">Speichern</button>
         </div>
       </form>
-      <p class="muted small" id="listInfo"></p>
+      <div class="list-filter">
+        <p class="muted small" id="listInfo"></p>
+        <button class="btn small-btn" id="favFilter" aria-pressed="false">☆ Nur Favoriten</button>
+      </div>
       <ul class="wordlist" id="wordList"></ul>
     </section>
 
@@ -258,7 +268,7 @@
   <div class="toast hidden" id="toast"></div>
 
   <!-- Vokabeldaten getrennt vom App-Code -->
-  <script src="words.js?v=20261212-4"></script>
-  <script src="app.js?v=20261212-4"></script>
+  <script src="words.js?v=20261213-1"></script>
+  <script src="app.js?v=20261213-1"></script>
 </body>
 </html>
